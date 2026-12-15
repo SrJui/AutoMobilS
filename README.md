@@ -67,7 +67,8 @@ automobils/
   vision/result.py           VisionResult: detections + frame size + timestamp per frame
   vision/coco.py             COCO class names
   vision/drawing.py          Bounding box / FPS overlays
-  vision/pipeline.py         Detection loop, result listeners, MJPEG stream
+  vision/pipeline.py         Detection loop + result listeners
+  vision/streaming.py        MJPEG browser stream (own rate, overlays latest detections)
   web/app.py                 Flask routes
   web/templates/index.html   Cockpit page
   web/static/                Cockpit CSS and JavaScript
@@ -81,3 +82,11 @@ Model files (`yolov4-tiny.cfg`, `yolov4-tiny.weights`) are expected in the proje
 - OpenCV **4.x** (`cv2`) with DNN module — OpenCV 5 removed `readNetFromDarknet`, which YOLOv4-tiny needs
 - `adafruit-circuitpython-pca9685` and `adafruit-blinka` (for `board` / `busio`)
 - `gpiozero` (preinstalled on Raspberry Pi OS)
+
+## Performance tuning
+
+The browser video and the object detection run independently: the video streams at up to
+`STREAM_MAX_FPS` with the latest detection boxes drawn on top, while YOLO processes frames as
+fast as the Pi allows (the cockpit shows both rates). Detection speed is mostly set by
+`YOLO_INPUT_SIZE` in `config.py` (default 256; 224 or 192 are faster but detect small or
+distant objects less reliably).

@@ -99,6 +99,7 @@ setInterval(() => {
   fetch('/status').then(r => r.json()).then(data => {
     $('status_text').innerText = 'Status: ' + data.status_text;
     $('fps_val').innerText = data.fps;
+    $('video_fps_val').innerText = data.video_fps;
     const badge = $('traffic_light_badge');
     badge.className = data.traffic_light_detected ? 'badge badge-warn' : 'badge badge-ok';
     badge.innerText = data.traffic_light_detected ? '🚦 TRAFFIC LIGHT DETECTED' : 'No traffic light';

@@ -1,19 +1,17 @@
-"""Detection loop: camera -> YOLO -> VisionResult for consumers + annotated JPEG for the web stream."""
+"""Detection loop: camera -> YOLO -> VisionResult for consumers (autopilot, controller)."""
 import threading
 import time
 
-import cv2
-
-from .. import config
-from .drawing import draw_detections, draw_fps
 from .result import VisionResult
 
 
 class DetectionPipeline:
-    """Runs detection once per frame, no matter how many browsers watch the stream.
+    """Runs detection on the newest camera frame as fast as the detector allows.
 
     Every listener registered with ``add_listener`` is called with the new VisionResult after
     each processed frame; ``latest_result`` always holds the newest one (or None).
+    The video stream for the browser is handled separately by MjpegStreamer, so it is not
+    limited to the detection rate.
     """
 
     def __init__(self, camera, detector):
@@ -22,10 +20,6 @@ class DetectionPipeline:
         self.latest_result = None
         self._listeners = []
 
-        self._frame_cond = threading.Condition()
-        self._latest_jpeg = None
-        self._frame_number = 0
-
     def add_listener(self, callback):
         self._listeners.append(callback)
 
@@ -33,12 +27,14 @@ class DetectionPipeline:
         threading.Thread(target=self._loop, daemon=True, name="detection").start()
 
     def _loop(self):
+        last_frame_id = None
         while True:
             start = time.time()
-            ok, frame = self.camera.read()
-            if not ok or frame is None:
-                time.sleep(0.02)
+            ok, frame, frame_id = self.camera.read_with_id()
+            if not ok or frame is None or frame_id == last_frame_id:
+                time.sleep(0.005)
                 continue
+            last_frame_id = frame_id
 
             detections = self.detector.detect(frame)
             now = time.time()
@@ -49,25 +45,5 @@ class DetectionPipeline:
             for listener in self._listeners:
                 try:
                     listener(result)
-                except Exception as exc:  # one faulty consumer must not kill the camera loop
+                except Exception as exc:  # one faulty consumer must not kill the detection loop
                     print(f"[VISION] listener error: {exc!r}")
-
-            draw_detections(frame, detections)
-            draw_fps(frame, fps)
-            ok, buf = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), config.JPEG_QUALITY])
-            if ok:
-                with self._frame_cond:
-                    self._latest_jpeg = buf.tobytes()
-                    self._frame_number += 1
-                    self._frame_cond.notify_all()
-
-    def mjpeg_stream(self):
-        """Generator yielding multipart MJPEG chunks of the newest annotated frames."""
-        last = 0
-        while True:
-            with self._frame_cond:
-                self._frame_cond.wait_for(lambda: self._frame_number != last, timeout=2.0)
-                if self._frame_number == last:
-                    continue
-                last, jpeg = self._frame_number, self._latest_jpeg
-            yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpeg + b"\r\n"

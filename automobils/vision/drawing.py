@@ -15,5 +15,5 @@ def draw_detections(frame, detections):
                     cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
 
 
-def draw_fps(frame, fps):
-    cv2.putText(frame, f"FPS: {fps:.1f}", (5, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, FPS_COLOR, 2)
+def draw_fps(frame, fps, label="FPS"):
+    cv2.putText(frame, f"{label}: {fps:.1f}", (5, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, FPS_COLOR, 2)

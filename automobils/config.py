@@ -62,16 +62,21 @@ TRAFFIC_LIGHT_RESUME_AFTER_S = 1.0     # keep stopping this long after the light
 # ==========================================
 CAMERA_INDEX = 0
 CAMERA_RESOLUTION = (320, 240)
+CAMERA_FPS = 15                        # lower = less frame decoding CPU taken from YOLO
 CAMERA_WARMUP_S = 1.0
 
 YOLO_CFG = PROJECT_ROOT / "yolov4-tiny.cfg"
 YOLO_WEIGHTS = PROJECT_ROOT / "yolov4-tiny.weights"
-YOLO_INPUT_SIZE = (320, 320)
+# Network input size, must be a multiple of 32. Detection time scales roughly with the pixel
+# count: 320 -> 256 is ~1.5x faster, 224 ~2x, 192 ~2.8x. Smaller sizes miss small/distant
+# objects first; close traffic lights (the ones the autopilot stops for) stay detectable.
+YOLO_INPUT_SIZE = (256, 256)
 CONFIDENCE_MIN = 0.35
 NMS_THRESHOLD = 0.45
 
 OPENCV_THREADS = 4                     # Pi 3 B+: 4 cores
 JPEG_QUALITY = 70
+STREAM_MAX_FPS = 15                    # browser video rate, independent of the detection rate
 
 # ==========================================
 # WEB SERVER

@@ -12,7 +12,7 @@ from automobils import config
 from automobils.autopilot import Autopilot, default_rules
 from automobils.control import CarController, DriveMode
 from automobils.hardware import ModeButtons, PwmDriver
-from automobils.vision import CameraStream, DetectionPipeline, YoloV4TinyDetector
+from automobils.vision import CameraStream, DetectionPipeline, MjpegStreamer, YoloV4TinyDetector
 from automobils.web import create_app
 
 
@@ -33,6 +33,9 @@ def main():
     pipeline.add_listener(controller.set_vision_result)
     pipeline.start()
 
+    streamer = MjpegStreamer(camera, lambda: pipeline.latest_result)
+    streamer.start()
+
     autopilot = Autopilot(controller, lambda: pipeline.latest_result, default_rules())
     autopilot.start()
 
@@ -41,7 +44,7 @@ def main():
         on_self_driving=lambda: controller.set_mode(DriveMode.SELF_DRIVING),
     )
 
-    app = create_app(controller, pipeline)
+    app = create_app(controller, streamer)
     print(f"[READY] RC cockpit running! Open http://<YOUR-PI-IP>:{config.WEB_PORT}")
     print(f"[READY] Mode buttons: GPIO {config.BUTTON_MANUAL_PIN} = manual, "
           f"GPIO {config.BUTTON_SELF_DRIVING_PIN} = self-driving")

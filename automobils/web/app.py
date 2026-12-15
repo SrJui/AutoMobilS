@@ -8,8 +8,8 @@ def _json_body():
     return request.get_json(silent=True) or {}
 
 
-def create_app(controller, pipeline):
-    """Build the Flask app around a CarController and a DetectionPipeline."""
+def create_app(controller, streamer):
+    """Build the Flask app around a CarController and an MjpegStreamer."""
     app = Flask(__name__)
 
     @app.route("/")
@@ -18,7 +18,7 @@ def create_app(controller, pipeline):
 
     @app.route("/video_feed")
     def video_feed():
-        return Response(pipeline.mjpeg_stream(),
+        return Response(streamer.mjpeg_stream(),
                         mimetype="multipart/x-mixed-replace; boundary=frame")
 
     @app.route("/control", methods=["POST"])
@@ -62,6 +62,8 @@ def create_app(controller, pipeline):
 
     @app.route("/status")
     def status():
-        return jsonify(controller.snapshot())
+        data = controller.snapshot()
+        data["video_fps"] = streamer.fps
+        return jsonify(data)
 
     return app
