@@ -6,6 +6,7 @@ import time
 import cv2
 
 from .. import config
+from ..diagnostics import beat
 
 log = logging.getLogger("automobils.camera")
 
@@ -55,6 +56,7 @@ class CameraStream:
     def _update(self):
         fails = 0
         while self.running:
+            beat("camera")
             try:
                 ret, frame = self.cap.read()
             except cv2.error as exc:

@@ -3,6 +3,7 @@ import logging
 import threading
 import time
 
+from ..diagnostics import beat
 from .result import VisionResult
 
 log = logging.getLogger("automobils.vision")
@@ -32,6 +33,7 @@ class DetectionPipeline:
     def _loop(self):
         last_frame_id = None
         while True:
+            beat("detection")
             start = time.time()
             ok, frame, frame_id = self.camera.read_with_id()
             if not ok or frame is None or frame_id == last_frame_id:

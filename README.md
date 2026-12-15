@@ -24,9 +24,10 @@ the internal pull-up is used):
 | GPIO 24 | **Self-driving**: the autopilot drives                      |
 
 - Every mode change stops the car first.
-- The emergency stop (button or Space in the cockpit) stops the car, returns to manual mode and
-  ignores all driving input (WASD, timed drive, mode buttons) for `EMERGENCY_LOCKOUT_S`
-  (10 s). The cockpit's stop button shows the countdown.
+- The emergency stop (button or Space in the cockpit) stops the car and returns to manual mode.
+  - Triggered while driving **manually**, all driving input (WASD, timed drive, mode buttons)
+    is ignored for `EMERGENCY_LOCKOUT_S` (10 s). The stop button shows the countdown.
+  - Triggered in **self-driving**, there is no lockout: manual control works immediately.
 - In self-driving mode, WASD input and the timed drive are ignored.
 
 ### Self-driving
@@ -35,15 +36,21 @@ The autopilot runs a list of **rules** in priority order (`automobils/autopilot/
 Each rule sees the latest detection result and may propose a `DriveCommand`; fields it leaves
 `None` can be filled by lower-priority rules. Current rules:
 
-1. `ObstacleStopRule`: stops when the front ultrasonic sensor reads below `OBSTACLE_STOP_CM`
-   and drives on above `OBSTACLE_RELEASE_CM`. Without fresh distance data it stops as well.
+1. `ObstacleStopRule`: reacts when the front ultrasonic sensor reads below `OBSTACLE_STOP_CM`
+   (40 cm). If the camera sees an object in front (box centre in the middle
+   `OBSTACLE_CAMERA_CENTER_BAND` of the image), the car waits; once that object has been gone
+   for `OBSTACLE_RESUME_AFTER_S` and the distance is above `OBSTACLE_RELEASE_CM` (45 cm), it
+   drives on. If the camera recognises nothing (e.g. a wall), self-driving ends and the car
+   switches to manual control (no lockout). Without fresh distance data it stops as well.
 2. `TrafficLightStopRule`: stops while a traffic light is close, i.e. its box is at least
    `TRAFFIC_LIGHT_STOP_HEIGHT_RATIO` of the frame height. It keeps stopping for
    `TRAFFIC_LIGHT_RESUME_AFTER_S` after the light was last seen close, then drives on.
-3. `CruiseRule`: drives straight ahead at `AUTOPILOT_CRUISE_SPEED` %.
+3. `CruiseRule`: drives straight ahead at `AUTOPILOT_CRUISE_SPEED` % (25 %).
 
 If there are no fresh camera results (older than `AUTOPILOT_MAX_PERCEPTION_AGE_S`), or a rule
-raises an error, the car stops.
+raises an error, the car stops. If the autopilot itself stops sending commands for
+`AUTOPILOT_COMMAND_TIMEOUT_S`, the controller's watchdog sets the motor to neutral. A rule can
+end self-driving with `DriveCommand.give_up(reason)`.
 
 **Adding a rule:** subclass `Rule`, implement `evaluate(world, now)` (`world` is a
 `WorldState` with the latest camera result and sensor values) and add an instance at
@@ -69,10 +76,11 @@ mode (manual, timed drive, self-driving). Reversing stays possible.
 4. Set `STM32_BAUD`, `FRONT_DISTANCE_REGEX` and `FRONT_DISTANCE_TO_CM` in `config.py` to match,
    then set `ULTRASONIC_ENABLED = True`. The cockpit shows the measured distance.
 
-## Troubleshooting: program stops at high speed
+## Troubleshooting: freezes and stops at high speed
 
-Full throttle made the program stop working, even with the wheels in the air. Until the
-cause is fixed, every throttle command is capped at `SPEED_LIMIT` (50 %) in `config.py`.
+Full throttle made the program stop working, even with the wheels in the air, and in
+self-driving the car got stuck driving forward with a frozen camera feed. Until the cause is
+fixed, every throttle command is capped at `SPEED_LIMIT` (50 %) in `config.py`.
 
 Since the motor barely draws current in the air, the likely cause is electrical: motor noise
 or voltage dips disturbing the I2C bus, resetting the PCA9685 or the USB webcam, or browning
@@ -86,6 +94,16 @@ out the Pi. The program now detects and logs all of these:
   (it then sleeps and outputs nothing) is detected within 0.5 s and frequency and all pulses
   are restored.
 - **Camera:** if the webcam stops delivering frames it is reopened automatically.
+- **No blocking I2C:** all PCA9685 traffic runs in its own thread (`PwmOutputThread`), so a
+  hanging transfer cannot freeze mode switches, stops or the cockpit. All outputs are re-sent
+  every 0.5 s, so a lost write is corrected.
+- **Freeze detection:** every worker thread (camera, detection, video stream, autopilot,
+  watchdog, PWM) reports a heartbeat. If one stalls, or the controller lock is blocked, the
+  log says which one and where every thread is stuck. If the whole Python process freezes,
+  the stacks are written to `logs/crash.log` after 5 s.
+- **Memory** (the Pi 3B+ has 1 GB): available RAM, process size and swap are logged every
+  minute; below `LOW_MEMORY_MB` the log and the cockpit warn.
+- Every press of a GPIO mode button is logged.
 
 Typical hardware fixes: power the Pi from its own supply (not the ESC's BEC / drive battery),
 solder 100 nF capacitors across the motor terminals (and from each terminal to the motor
@@ -98,8 +116,9 @@ grounds are connected.
 main.py                      Entry point: wires hardware, vision, autopilot and web server
 automobils/
   config.py                  All tunable constants (PWM, channels, buttons, autopilot, YOLO, ...)
-  diagnostics.py             Logging setup, Pi power/temperature monitor
-  hardware/pwm.py            PCA9685 driver: sends RC pulses in µs
+  diagnostics.py             Logging, Pi power/temperature/memory monitor, freeze detection
+  hardware/pwm.py            PCA9685 driver (RC pulses in µs, reset recovery) and the
+                             non-blocking PwmOutputThread
   hardware/buttons.py        GPIO mode buttons (gpiozero)
   hardware/stm32.py          UART link to the STM32: distance parsing and filtering
   control/modes.py           DriveMode enum (manual / self-driving)

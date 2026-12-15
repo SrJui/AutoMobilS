@@ -57,8 +57,14 @@ DISTANCE_MAX_VALID_CM = 400.0
 DISTANCE_MEDIAN_WINDOW = 3             # median over the last N readings filters single outliers
 DISTANCE_MAX_AGE_S = 0.5               # older readings count as "no data"
 
-OBSTACLE_STOP_CM = 25.0                # block driving forward below this front distance
-OBSTACLE_RELEASE_CM = 30.0             # ... until the distance is above this again (hysteresis)
+OBSTACLE_STOP_CM = 40.0                # block driving forward below this front distance
+OBSTACLE_RELEASE_CM = 45.0             # ... until the distance is above this again (hysteresis)
+# Self-driving: when the ultrasonic sensor stops the car, the camera decides what happens next.
+# An object YOLO detects in front (box centre within this middle fraction of the frame width)
+# -> wait and drive on once it is removed. Nothing recognised (e.g. a wall) -> end self-driving.
+OBSTACLE_CAMERA_CENTER_BAND = 0.6
+OBSTACLE_CAMERA_MIN_CONFIDENCE = 0.4
+OBSTACLE_RESUME_AFTER_S = 1.0          # object must be gone this long before driving on
 
 # ==========================================
 # MODE BUTTONS (BCM pin numbers)
@@ -73,7 +79,7 @@ BUTTON_BOUNCE_S = 0.05
 # SELF-DRIVING (AUTOPILOT)
 # ==========================================
 AUTOPILOT_LOOP_HZ = 10
-AUTOPILOT_CRUISE_SPEED = 20            # percent; still limited by the max. speed setting
+AUTOPILOT_CRUISE_SPEED = 25            # percent; still limited by the max. speed setting
 AUTOPILOT_MAX_PERCEPTION_AGE_S = 1.0   # stop if the camera/detection stalls longer than this
 
 TRAFFIC_LIGHT_MIN_CONFIDENCE = 0.5
@@ -114,6 +120,18 @@ LOG_DIR = PROJECT_ROOT / "logs"
 HEALTH_INTERVAL_S = 1.0                # how often the Pi's power/temperature flags are read
 PWM_CHECK_INTERVAL_S = 0.5             # how often the PCA9685 is checked for a reset
 CAMERA_REOPEN_AFTER_FAILS = 50         # consecutive failed reads (~1 s) before reopening the camera
+PWM_REFRESH_INTERVAL_S = 0.5           # re-send all PWM outputs this often (heals lost I2C writes)
+AUTOPILOT_COMMAND_TIMEOUT_S = 0.5      # self-driving: motor to neutral if the autopilot goes silent
+
+# Freeze detection: max. seconds between heartbeats of each worker before it is reported as
+# stalled (with the stacks of all threads) in the log.
+STALL_LIMITS_S = {
+    "camera": 3.0, "detection": 6.0, "mjpeg": 5.0, "autopilot": 2.0, "watchdog": 2.0, "pwm": 2.0,
+}
+LOCK_STALL_S = 2.0                     # controller lock held longer than this = stall
+FREEZE_DUMP_AFTER_S = 5.0              # whole process frozen this long -> stacks to logs/crash.log
+LOW_MEMORY_MB = 100                    # warn below this much available RAM (Pi 3B+: 1 GB total)
+MEMORY_LOG_INTERVAL_S = 60.0
 
 # ==========================================
 # WEB SERVER

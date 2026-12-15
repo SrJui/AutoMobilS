@@ -12,8 +12,8 @@ import cv2
 from automobils import config
 from automobils.autopilot import Autopilot, WorldState, default_rules
 from automobils.control import CarController, DriveMode
-from automobils.diagnostics import SystemHealth, setup_logging
-from automobils.hardware import ModeButtons, PwmDriver, Stm32Link
+from automobils.diagnostics import StallMonitor, SystemHealth, setup_logging
+from automobils.hardware import ModeButtons, PwmDriver, PwmOutputThread, Stm32Link
 from automobils.vision import CameraStream, DetectionPipeline, MjpegStreamer, YoloV4TinyDetector
 from automobils.web import create_app
 
@@ -28,9 +28,12 @@ def main():
     cv2.setUseOptimized(True)
     cv2.setNumThreads(config.OPENCV_THREADS)
 
-    pwm = PwmDriver(config.PWM_FREQUENCY_HZ)
+    # All I2C traffic runs in its own thread, so a hanging transfer cannot freeze the controller.
+    pwm = PwmOutputThread(PwmDriver(config.PWM_FREQUENCY_HZ))
+    pwm.start()
     controller = CarController(pwm)
     controller.start()  # arm the ESC at neutral, start the heartbeat watchdog
+    StallMonitor(locks={"controller": controller.lock}).start()
 
     log.info("Loading YOLOv4-tiny...")
     detector = YoloV4TinyDetector()

@@ -5,6 +5,7 @@ import time
 import cv2
 
 from .. import config
+from ..diagnostics import beat
 from .drawing import draw_detections, draw_fps
 
 
@@ -37,6 +38,7 @@ class MjpegStreamer:
         last_frame_id = None
         last_time = time.time()
         while True:
+            beat("mjpeg")
             if self._viewers == 0:
                 self.fps = 0.0
                 time.sleep(0.1)

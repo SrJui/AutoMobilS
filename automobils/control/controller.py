@@ -4,6 +4,7 @@ import threading
 import time
 
 from .. import config
+from ..diagnostics import beat
 from .modes import DriveMode
 from .state import CarState, clamp
 
@@ -23,6 +24,7 @@ class CarController:
         self.state = state or CarState()
         self.lock = threading.RLock()
         self._servo_timer = None
+        self._last_autopilot_cmd = 0.0
 
     def start(self):
         """Arm the ESC at neutral and start the heartbeat watchdog."""
@@ -112,20 +114,37 @@ class CarController:
         self.pwm.set_pulse_us(s.motor_channel, config.NEUTRAL_US)
         self.pwm.set_pulse_us(s.steering_channel, 0)
 
-    def emergency_stop(self, text=None, lockout_s=config.EMERGENCY_LOCKOUT_S):
+    def emergency_stop(self, text=None, lockout_s=None):
         """Immediate stop: motor to neutral, steering off, back to manual mode.
 
-        For ``lockout_s`` seconds afterwards all driving input (WASD, timed drive, autopilot,
-        mode buttons) is ignored.
+        Triggered while driving manually, all driving input (WASD, timed drive, mode buttons)
+        is ignored for ``EMERGENCY_LOCKOUT_S`` afterwards. Triggered in self-driving mode there
+        is no lockout: manual control works immediately. ``lockout_s`` overrides this.
         """
-        if text is None:
-            text = f"🛑 EMERGENCY STOP! Motor neutral, inputs locked for {lockout_s:.0f} s."
         with self.lock:
+            was_mode = self.state.mode
+            if lockout_s is None:
+                lockout_s = config.EMERGENCY_LOCKOUT_S if was_mode == DriveMode.MANUAL else 0.0
+            if text is None:
+                text = ("🛑 EMERGENCY STOP! Motor neutral, inputs locked for "
+                        f"{lockout_s:.0f} s." if lockout_s > 0 else
+                        "🛑 EMERGENCY STOP! Self-driving ended, manual control available.")
             self._neutral()
             self.state.mode = DriveMode.MANUAL
             if lockout_s > 0:
                 self.state.lockout_until = max(self.state.lockout_until, time.time() + lockout_s)
             self.state.status_text = text
+        log.warning("Emergency stop (was %s, lockout %.0f s)", was_mode.label, lockout_s)
+
+    def end_self_driving(self, reason):
+        """The autopilot gives up: stop and hand over to manual control (no lockout)."""
+        with self.lock:
+            if self.state.mode != DriveMode.SELF_DRIVING:
+                return
+            self._neutral()
+            self.state.mode = DriveMode.MANUAL
+            self.state.status_text = f"🛑 {reason} -> self-driving ended, manual control"
+        log.warning("Self-driving ended: %s", reason)
 
     def is_locked_out(self):
         return self.state.lockout_remaining() > 0
@@ -148,6 +167,7 @@ class CarController:
                 return
             self._neutral()
             self.state.mode = mode
+            self._last_autopilot_cmd = time.time()
             self.state.status_text = f"Mode: {mode.label}"
         log.info("Mode: %s", mode.label)
 
@@ -170,6 +190,7 @@ class CarController:
             s = self.state
             if s.mode != DriveMode.SELF_DRIVING or self.is_locked_out():
                 return
+            self._last_autopilot_cmd = time.time()
             s.throttle_percent = clamp(int(throttle_percent), -100, 100)
             s.steering_percent = clamp(int(steering_percent), -100, 100)
             self.apply_controls()
@@ -268,6 +289,7 @@ class CarController:
         next_pwm_check = 0.0
         while True:
             time.sleep(config.WATCHDOG_INTERVAL_S)
+            beat("watchdog")
             try:
                 with self.lock:
                     s = self.state
@@ -283,6 +305,14 @@ class CarController:
                         s.steering_percent = 0
                         self.apply_controls()
                         s.status_text = "Auto stop (key released / timeout)"
+                    if (s.mode == DriveMode.SELF_DRIVING and s.is_moving()
+                            and now - self._last_autopilot_cmd > config.AUTOPILOT_COMMAND_TIMEOUT_S):
+                        s.throttle_percent = 0
+                        s.steering_percent = 0
+                        self.apply_controls()
+                        s.status_text = "⚠️ Autopilot not responding -> stop"
+                        log.error("Autopilot sent no command for %.1f s -> motor neutral",
+                                  now - self._last_autopilot_cmd)
                     if now >= next_pwm_check and hasattr(self.pwm, "check"):
                         next_pwm_check = now + config.PWM_CHECK_INTERVAL_S
                         if not self.pwm.check():

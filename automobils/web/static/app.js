@@ -127,6 +127,7 @@ setInterval(() => {
     const h = data.health;
     if (h && h.under_voltage_now) problems.push('⚡ UNDER-VOLTAGE NOW - power supply too weak');
     else if (h && h.under_voltage_occurred) problems.push('⚡ Under-voltage occurred since boot');
+    if (h && h.low_memory) problems.push(`🧠 LOW MEMORY: ${Math.round(h.mem_available_mb)} MB free`);
     if (data.pca_resets > 0) problems.push(`PCA9685 was reset ${data.pca_resets}x (power dip / motor noise)`);
     if (data.i2c_errors > 0) problems.push(`I2C errors: ${data.i2c_errors}`);
     const hb = $('health_text');

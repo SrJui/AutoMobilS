@@ -5,6 +5,7 @@ import time
 
 from .. import config
 from ..control.modes import DriveMode
+from ..diagnostics import beat
 from .command import DriveCommand
 
 log = logging.getLogger("automobils.autopilot")
@@ -15,7 +16,11 @@ def merge_commands(commands):
 
     Fields nobody set default to 0 (stand still, wheels straight). The reason is the one of the
     rule that decided the throttle, plus the steering rule's reason if another rule steers.
+    A disengaging command ends self-driving and wins outright.
     """
+    for cmd in commands:
+        if cmd.disengage:
+            return cmd
     throttle = steering = None
     throttle_reason = steering_reason = ""
     for cmd in commands:
@@ -70,6 +75,7 @@ class Autopilot:
     def _loop(self):
         while True:
             time.sleep(self.period_s)
+            beat("autopilot")
             active = self.controller.mode == DriveMode.SELF_DRIVING
             if active and not self._was_active:
                 for rule in self.rules:
@@ -84,6 +90,9 @@ class Autopilot:
                 cmd = DriveCommand(throttle=0, steering=0, reason=f"Autopilot error: {exc!r}")
             self.last_command = cmd
             try:
-                self.controller.autopilot_drive(cmd.throttle, cmd.steering, cmd.reason)
+                if cmd.disengage:
+                    self.controller.end_self_driving(cmd.reason)
+                else:
+                    self.controller.autopilot_drive(cmd.throttle, cmd.steering, cmd.reason)
             except Exception:
                 log.exception("Autopilot could not send the drive command (continuing)")
