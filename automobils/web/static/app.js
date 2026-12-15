@@ -121,6 +121,18 @@ setInterval(() => {
     $('stop_btn').innerText = locked
       ? `🛑 STOPPED: inputs locked for ${Math.ceil(data.lockout_remaining_s)} s`
       : '🛑 EMERGENCY STOP (Space)';
+
+    // Diagnostics: only shown when something is wrong
+    const problems = [];
+    const h = data.health;
+    if (h && h.under_voltage_now) problems.push('⚡ UNDER-VOLTAGE NOW - power supply too weak');
+    else if (h && h.under_voltage_occurred) problems.push('⚡ Under-voltage occurred since boot');
+    if (data.pca_resets > 0) problems.push(`PCA9685 was reset ${data.pca_resets}x (power dip / motor noise)`);
+    if (data.i2c_errors > 0) problems.push(`I2C errors: ${data.i2c_errors}`);
+    const hb = $('health_text');
+    hb.style.display = problems.length ? 'block' : 'none';
+    hb.className = (h && h.under_voltage_now) ? 'status-box health-box bad' : 'status-box health-box';
+    hb.innerText = problems.join(' | ') + (h && h.cpu_temp_c ? ` | CPU ${h.cpu_temp_c.toFixed(0)} °C` : '');
   }).catch(() => {});
 }, 300);
 

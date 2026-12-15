@@ -1,10 +1,13 @@
 """The autopilot loop: vision -> rules -> drive command."""
+import logging
 import threading
 import time
 
 from .. import config
 from ..control.modes import DriveMode
 from .command import DriveCommand
+
+log = logging.getLogger("automobils.autopilot")
 
 
 def merge_commands(commands):
@@ -80,4 +83,7 @@ class Autopilot:
             except Exception as exc:  # a buggy rule must never leave the car driving
                 cmd = DriveCommand(throttle=0, steering=0, reason=f"Autopilot error: {exc!r}")
             self.last_command = cmd
-            self.controller.autopilot_drive(cmd.throttle, cmd.steering, cmd.reason)
+            try:
+                self.controller.autopilot_drive(cmd.throttle, cmd.steering, cmd.reason)
+            except Exception:
+                log.exception("Autopilot could not send the drive command (continuing)")

@@ -22,3 +22,5 @@ select, input[type=number] { background: #141619; color: #fff; border: 1px solid
 .key { height: 56px; background: #2c3036; border: 2px solid #495057; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: bold; font-size: 1.1rem; cursor: pointer; transition: 0.08s; touch-action: none; }
 .key small { font-size: 0.65rem; color: #adb5bd; font-weight: normal; }
 .key.active { background: #3b82f6; border-color: #93c5fd; color: #fff; transform: scale(0.95); }
+.health-box { border-left-color: #f59e0b; color: #fde68a; }
+.health-box.bad { border-left-color: #ef4444; color: #fecaca; }

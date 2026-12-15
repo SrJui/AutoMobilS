@@ -1,8 +1,11 @@
 """Detection loop: camera -> YOLO -> VisionResult for consumers (autopilot, controller)."""
+import logging
 import threading
 import time
 
 from .result import VisionResult
+
+log = logging.getLogger("automobils.vision")
 
 
 class DetectionPipeline:
@@ -46,4 +49,4 @@ class DetectionPipeline:
                 try:
                     listener(result)
                 except Exception as exc:  # one faulty consumer must not kill the detection loop
-                    print(f"[VISION] listener error: {exc!r}")
+                    log.exception("Vision listener error: %r", exc)

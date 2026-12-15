@@ -8,8 +8,8 @@ def _json_body():
     return request.get_json(silent=True) or {}
 
 
-def create_app(controller, streamer):
-    """Build the Flask app around a CarController and an MjpegStreamer."""
+def create_app(controller, streamer, health=None):
+    """Build the Flask app around a CarController, an MjpegStreamer and (optional) SystemHealth."""
     app = Flask(__name__)
 
     @app.route("/")
@@ -64,6 +64,7 @@ def create_app(controller, streamer):
     def status():
         data = controller.snapshot()
         data["video_fps"] = streamer.fps
+        data["health"] = health.snapshot() if health is not None else None
         return jsonify(data)
 
     return app

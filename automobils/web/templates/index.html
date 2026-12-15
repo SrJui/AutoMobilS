@@ -59,7 +59,7 @@
         <span>Max. speed:</span>
         <span><strong id="speed_out">{{ cfg.DEFAULT_MAX_SPEED }}</strong> %</span>
       </div>
-      <input type="range" id="speed" min="{{ cfg.MIN_MAX_SPEED }}" max="100" value="{{ cfg.DEFAULT_MAX_SPEED }}" oninput="$('speed_out').innerText=this.value; updateSettings()">
+      <input type="range" id="speed" min="{{ cfg.MIN_MAX_SPEED }}" max="{{ cfg.SPEED_LIMIT }}" value="{{ cfg.DEFAULT_MAX_SPEED }}" oninput="$('speed_out').innerText=this.value; updateSettings()">
 
       <div style="margin: 10px 0;">
         <label style="display:block; margin-bottom:6px;"><input type="checkbox" id="inverted"{% if cfg.DEFAULT_INVERTED %} checked{% endif %} onchange="updateSettings()"> Forward inverted (&lt; {{ cfg.NEUTRAL_US }} µs)</label>
@@ -76,6 +76,7 @@
 
       <button class="btn btn-stop" id="stop_btn" onclick="emergencyStop()">🛑 EMERGENCY STOP (Space)</button>
       <div class="status-box" id="status_text">Status: Ready</div>
+      <div class="status-box health-box" id="health_text" style="display:none;"></div>
     </div>
   </div>
 

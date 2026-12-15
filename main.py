@@ -4,6 +4,7 @@
 Start:  python3 main.py   ->   http://<PI-IP>:5000
 Mode buttons: GPIO 23 = manual (WASD), GPIO 24 = self-driving.
 """
+import logging
 import time
 
 import cv2
@@ -11,12 +12,19 @@ import cv2
 from automobils import config
 from automobils.autopilot import Autopilot, WorldState, default_rules
 from automobils.control import CarController, DriveMode
+from automobils.diagnostics import SystemHealth, setup_logging
 from automobils.hardware import ModeButtons, PwmDriver, Stm32Link
 from automobils.vision import CameraStream, DetectionPipeline, MjpegStreamer, YoloV4TinyDetector
 from automobils.web import create_app
 
+log = logging.getLogger("automobils.main")
+
 
 def main():
+    setup_logging()
+    health = SystemHealth()
+    health.start()
+
     cv2.setUseOptimized(True)
     cv2.setNumThreads(config.OPENCV_THREADS)
 
@@ -24,7 +32,7 @@ def main():
     controller = CarController(pwm)
     controller.start()  # arm the ESC at neutral, start the heartbeat watchdog
 
-    print("[INIT] Loading YOLOv4-tiny...")
+    log.info("Loading YOLOv4-tiny...")
     detector = YoloV4TinyDetector()
     camera = CameraStream()
     time.sleep(config.CAMERA_WARMUP_S)
@@ -41,7 +49,7 @@ def main():
         stm32 = Stm32Link(on_front_distance=controller.set_front_distance)
         stm32.start()
     else:
-        print("[STM32] Ultrasonic sensor disabled (config.ULTRASONIC_ENABLED = False)")
+        log.info("Ultrasonic sensor disabled (config.ULTRASONIC_ENABLED = False)")
 
     def world():
         return WorldState(
@@ -58,13 +66,15 @@ def main():
         on_self_driving=lambda: controller.set_mode(DriveMode.SELF_DRIVING),
     )
 
-    app = create_app(controller, streamer)
-    print(f"[READY] RC cockpit running! Open http://<YOUR-PI-IP>:{config.WEB_PORT}")
-    print(f"[READY] Mode buttons: GPIO {config.BUTTON_MANUAL_PIN} = manual, "
-          f"GPIO {config.BUTTON_SELF_DRIVING_PIN} = self-driving")
+    app = create_app(controller, streamer, health)
+    log.info("RC cockpit running! Open http://<YOUR-PI-IP>:%d", config.WEB_PORT)
+    log.info("Mode buttons: GPIO %d = manual, GPIO %d = self-driving",
+             config.BUTTON_MANUAL_PIN, config.BUTTON_SELF_DRIVING_PIN)
+    log.info("Logs: %s", config.LOG_DIR / "automobils.log")
     try:
         app.run(host=config.WEB_HOST, port=config.WEB_PORT, threaded=True, use_reloader=False)
     finally:
+        log.info("Shutting down")
         controller.emergency_stop(lockout_s=0)
         buttons.close()
         if stm32 is not None:

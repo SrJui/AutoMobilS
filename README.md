@@ -69,12 +69,36 @@ mode (manual, timed drive, self-driving). Reversing stays possible.
 4. Set `STM32_BAUD`, `FRONT_DISTANCE_REGEX` and `FRONT_DISTANCE_TO_CM` in `config.py` to match,
    then set `ULTRASONIC_ENABLED = True`. The cockpit shows the measured distance.
 
+## Troubleshooting: program stops at high speed
+
+Full throttle made the program stop working, even with the wheels in the air. Until the
+cause is fixed, every throttle command is capped at `SPEED_LIMIT` (50 %) in `config.py`.
+
+Since the motor barely draws current in the air, the likely cause is electrical: motor noise
+or voltage dips disturbing the I2C bus, resetting the PCA9685 or the USB webcam, or browning
+out the Pi. The program now detects and logs all of these:
+
+- **Log file** `logs/automobils.log` (timestamps, survives reboots), `logs/crash.log` for hard
+  crashes. Crashing background threads are logged with a traceback.
+- **Pi power supply:** under-voltage / throttling flags (`vcgencmd get_throttled`) are logged
+  and shown in the cockpit.
+- **PCA9685:** failed I2C transfers are retried after re-initialising the chip; a chip reset
+  (it then sleeps and outputs nothing) is detected within 0.5 s and frequency and all pulses
+  are restored.
+- **Camera:** if the webcam stops delivering frames it is reopened automatically.
+
+Typical hardware fixes: power the Pi from its own supply (not the ESC's BEC / drive battery),
+solder 100 nF capacitors across the motor terminals (and from each terminal to the motor
+case), keep the I2C and servo wires short and away from the motor wires, and make sure all
+grounds are connected.
+
 ## Project structure
 
 ```
 main.py                      Entry point: wires hardware, vision, autopilot and web server
 automobils/
   config.py                  All tunable constants (PWM, channels, buttons, autopilot, YOLO, ...)
+  diagnostics.py             Logging setup, Pi power/temperature monitor
   hardware/pwm.py            PCA9685 driver: sends RC pulses in µs
   hardware/buttons.py        GPIO mode buttons (gpiozero)
   hardware/stm32.py          UART link to the STM32: distance parsing and filtering

@@ -1,10 +1,13 @@
 """Translates throttle/steering commands into PWM pulses and enforces safety stops."""
+import logging
 import threading
 import time
 
 from .. import config
 from .modes import DriveMode
 from .state import CarState, clamp
+
+log = logging.getLogger("automobils.control")
 
 
 class CarController:
@@ -82,7 +85,8 @@ class CarController:
                 s.throttle_percent = 0
                 s.status_text = f"⚠️ OBSTACLE {s.front_distance_cm:.0f} cm ahead -> forward blocked!"
 
-            s.throttle_percent = clamp(s.throttle_percent, -s.max_speed, s.max_speed)
+            limit = min(s.max_speed, config.SPEED_LIMIT)
+            s.throttle_percent = clamp(s.throttle_percent, -limit, limit)
             motor_pulse = self._motor_pulse(s.throttle_percent)
             steering_pulse = self._steering_pulse()
             self.pwm.set_pulse_us(s.motor_channel, motor_pulse)
@@ -138,14 +142,14 @@ class CarController:
         mode = DriveMode(mode)
         with self.lock:
             if self.is_locked_out():
-                print(f"[MODE] Ignored ({mode.label}): emergency stop lockout active")
+                log.info("Mode change to %s ignored: emergency stop lockout active", mode.label)
                 return
             if self.state.mode == mode:
                 return
             self._neutral()
             self.state.mode = mode
             self.state.status_text = f"Mode: {mode.label}"
-        print(f"[MODE] {mode.label}")
+        log.info("Mode: %s", mode.label)
 
     # ------------------------------------------------------------------
     # Commands
@@ -195,7 +199,7 @@ class CarController:
 
             s.steering_center_us = clamp(int(_or(steering_center_us, s.steering_center_us)),
                                          config.STEERING_CENTER_MIN_US, config.STEERING_CENTER_MAX_US)
-            s.max_speed = clamp(int(_or(max_speed, s.max_speed)), config.MIN_MAX_SPEED, 100)
+            s.max_speed = clamp(int(_or(max_speed, s.max_speed)), config.MIN_MAX_SPEED, config.SPEED_LIMIT)
             s.inverted = bool(_or(inverted, s.inverted))
             s.auto_stop_at_traffic_light = bool(
                 _or(auto_stop_at_traffic_light, s.auto_stop_at_traffic_light))
@@ -256,24 +260,35 @@ class CarController:
     # Watchdog & sensor input
     # ------------------------------------------------------------------
     def _watchdog_loop(self):
-        """Stop the car when the browser stops sending heartbeats in WASD mode,
-        and announce the end of an emergency stop lockout."""
+        """Stop the car when the browser stops sending heartbeats in WASD mode, announce the
+        end of an emergency stop lockout and check that the PCA9685 was not reset.
+
+        Errors are logged and the loop keeps running: this thread is a safety net."""
         was_locked = False
+        next_pwm_check = 0.0
         while True:
             time.sleep(config.WATCHDOG_INTERVAL_S)
-            with self.lock:
-                s = self.state
-                locked = self.is_locked_out()
-                if was_locked and not locked:
-                    s.status_text = "Emergency stop released -> inputs accepted again"
-                    print("[STOP] Lockout over, inputs accepted again")
-                was_locked = locked
-                if (s.mode == DriveMode.MANUAL and not s.timed_drive_active and s.is_moving()
-                        and time.time() - s.last_heartbeat > config.HEARTBEAT_TIMEOUT_S):
-                    s.throttle_percent = 0
-                    s.steering_percent = 0
-                    self.apply_controls()
-                    s.status_text = "Auto stop (key released / timeout)"
+            try:
+                with self.lock:
+                    s = self.state
+                    now = time.time()
+                    locked = self.is_locked_out()
+                    if was_locked and not locked:
+                        s.status_text = "Emergency stop released -> inputs accepted again"
+                        log.info("Emergency stop lockout over, inputs accepted again")
+                    was_locked = locked
+                    if (s.mode == DriveMode.MANUAL and not s.timed_drive_active and s.is_moving()
+                            and now - s.last_heartbeat > config.HEARTBEAT_TIMEOUT_S):
+                        s.throttle_percent = 0
+                        s.steering_percent = 0
+                        self.apply_controls()
+                        s.status_text = "Auto stop (key released / timeout)"
+                    if now >= next_pwm_check and hasattr(self.pwm, "check"):
+                        next_pwm_check = now + config.PWM_CHECK_INTERVAL_S
+                        if not self.pwm.check():
+                            s.status_text = "⚠️ PCA9685 (I2C) not responding - check wiring/power"
+            except Exception:
+                log.exception("Watchdog error (continuing)")
 
     def set_vision_result(self, result):
         """Called by the detection pipeline with every new VisionResult."""
@@ -302,7 +317,10 @@ class CarController:
 
     def snapshot(self):
         with self.lock:
-            return self.state.to_dict()
+            data = self.state.to_dict()
+            data["i2c_errors"] = getattr(self.pwm, "error_count", 0)
+            data["pca_resets"] = getattr(self.pwm, "reset_count", 0)
+            return data
 
 
 def _or(value, default):

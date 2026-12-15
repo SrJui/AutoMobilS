@@ -24,6 +24,9 @@ MAX_PCA_CHANNEL = 15
 
 DEFAULT_MAX_SPEED = 40                 # percent
 MIN_MAX_SPEED = 15                     # lowest selectable speed limit, percent
+# Hard upper limit for any throttle command, in every mode. Full throttle crashed the program
+# (see README "Troubleshooting"); keep this until the cause is fixed.
+SPEED_LIMIT = 50                       # percent
 DEFAULT_INVERTED = True                # True: forward = pulse < 1500 µs
 
 HEARTBEAT_TIMEOUT_S = 0.5              # stop WASD driving if the browser goes silent this long
@@ -103,6 +106,14 @@ NMS_THRESHOLD = 0.45
 OPENCV_THREADS = 4                     # Pi 3 B+: 4 cores
 JPEG_QUALITY = 70
 STREAM_MAX_FPS = 15                    # browser video rate, independent of the detection rate
+
+# ==========================================
+# DIAGNOSTICS
+# ==========================================
+LOG_DIR = PROJECT_ROOT / "logs"
+HEALTH_INTERVAL_S = 1.0                # how often the Pi's power/temperature flags are read
+PWM_CHECK_INTERVAL_S = 0.5             # how often the PCA9685 is checked for a reset
+CAMERA_REOPEN_AFTER_FAILS = 50         # consecutive failed reads (~1 s) before reopening the camera
 
 # ==========================================
 # WEB SERVER

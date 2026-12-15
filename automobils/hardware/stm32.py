@@ -1,4 +1,5 @@
 """Serial link to the STM32, which reads the ultrasonic sensor(s)."""
+import logging
 import re
 import statistics
 import threading
@@ -6,6 +7,8 @@ import time
 from collections import deque
 
 from .. import config
+
+log = logging.getLogger("automobils.stm32")
 
 
 class DistanceParser:
@@ -67,7 +70,7 @@ class Stm32Link:
             try:
                 with serial.Serial(self.port, self.baud, timeout=0.5) as ser:
                     self._serial = ser
-                    print(f"[STM32] Listening on {self.port} @ {self.baud} baud")
+                    log.info("Listening on %s @ %d baud", self.port, self.baud)
                     while self._running:
                         raw = ser.readline()
                         if not raw:
@@ -78,7 +81,7 @@ class Stm32Link:
                         if distance is not None:
                             self.on_front_distance(distance)
             except Exception as exc:
-                print(f"[STM32] Serial error: {exc!r}, retrying in 2 s")
+                log.warning("Serial error: %r, retrying in 2 s", exc)
                 time.sleep(2.0)
             finally:
                 self._serial = None
