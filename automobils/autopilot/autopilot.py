@@ -31,15 +31,15 @@ def merge_commands(commands):
 class Autopilot:
     """Runs the rule set at a fixed rate while the car is in self-driving mode.
 
-    ``get_vision`` returns the newest VisionResult (or None). If it is missing or older than
+    ``get_world`` returns the current WorldState. If its VisionResult is missing or older than
     ``max_vision_age_s`` the car stops: no fresh camera data, no driving.
     """
 
-    def __init__(self, controller, get_vision, rules,
+    def __init__(self, controller, get_world, rules,
                  loop_hz=config.AUTOPILOT_LOOP_HZ,
                  max_vision_age_s=config.AUTOPILOT_MAX_PERCEPTION_AGE_S):
         self.controller = controller
-        self.get_vision = get_vision
+        self.get_world = get_world
         self.rules = list(rules)
         self.period_s = 1.0 / loop_hz
         self.max_vision_age_s = max_vision_age_s
@@ -49,14 +49,15 @@ class Autopilot:
     def start(self):
         threading.Thread(target=self._loop, daemon=True, name="autopilot").start()
 
-    def decide(self, vision, now):
+    def decide(self, world, now):
         """Evaluate all rules and return the merged DriveCommand."""
+        vision = world.vision
         if vision is None or now - vision.timestamp > self.max_vision_age_s:
             return DriveCommand(throttle=0, steering=0, reason="No fresh camera data -> stop")
 
         commands = []
         for rule in self.rules:
-            cmd = rule.evaluate(vision, now)
+            cmd = rule.evaluate(world, now)
             if cmd is not None:
                 commands.append(cmd)
                 if cmd.is_complete:
@@ -75,7 +76,7 @@ class Autopilot:
                 continue
 
             try:
-                cmd = self.decide(self.get_vision(), time.time())
+                cmd = self.decide(self.get_world(), time.time())
             except Exception as exc:  # a buggy rule must never leave the car driving
                 cmd = DriveCommand(throttle=0, steering=0, reason=f"Autopilot error: {exc!r}")
             self.last_command = cmd

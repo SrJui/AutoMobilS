@@ -9,9 +9,9 @@ import time
 import cv2
 
 from automobils import config
-from automobils.autopilot import Autopilot, default_rules
+from automobils.autopilot import Autopilot, WorldState, default_rules
 from automobils.control import CarController, DriveMode
-from automobils.hardware import ModeButtons, PwmDriver
+from automobils.hardware import ModeButtons, PwmDriver, Stm32Link
 from automobils.vision import CameraStream, DetectionPipeline, MjpegStreamer, YoloV4TinyDetector
 from automobils.web import create_app
 
@@ -36,7 +36,21 @@ def main():
     streamer = MjpegStreamer(camera, lambda: pipeline.latest_result)
     streamer.start()
 
-    autopilot = Autopilot(controller, lambda: pipeline.latest_result, default_rules())
+    stm32 = None
+    if config.ULTRASONIC_ENABLED:
+        stm32 = Stm32Link(on_front_distance=controller.set_front_distance)
+        stm32.start()
+    else:
+        print("[STM32] Ultrasonic sensor disabled (config.ULTRASONIC_ENABLED = False)")
+
+    def world():
+        return WorldState(
+            vision=pipeline.latest_result,
+            front_distance_cm=controller.state.fresh_front_distance(),
+            ultrasonic_enabled=config.ULTRASONIC_ENABLED,
+        )
+
+    autopilot = Autopilot(controller, world, default_rules())
     autopilot.start()
 
     buttons = ModeButtons(
@@ -51,8 +65,10 @@ def main():
     try:
         app.run(host=config.WEB_HOST, port=config.WEB_PORT, threaded=True, use_reloader=False)
     finally:
-        controller.emergency_stop()
+        controller.emergency_stop(lockout_s=0)
         buttons.close()
+        if stm32 is not None:
+            stm32.close()
         camera.stop()
         pwm.close()
 

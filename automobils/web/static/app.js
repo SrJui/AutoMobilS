@@ -106,6 +106,21 @@ setInterval(() => {
     const mode = $('mode_badge');
     mode.className = data.mode === 'self_driving' ? 'badge badge-auto' : 'badge badge-manual';
     mode.innerText = data.mode_label;
+
+    const dist = $('distance_badge');
+    if (!data.ultrasonic_enabled) {
+      dist.className = 'badge badge-manual'; dist.innerText = 'Distance: off';
+    } else if (data.front_distance_cm === null) {
+      dist.className = 'badge badge-warn'; dist.innerText = 'Distance: no data';
+    } else {
+      dist.className = data.obstacle_blocked ? 'badge badge-warn' : 'badge badge-ok';
+      dist.innerText = `Distance: ${Math.round(data.front_distance_cm)} cm`;
+    }
+
+    const locked = data.lockout_remaining_s > 0;
+    $('stop_btn').innerText = locked
+      ? `🛑 STOPPED: inputs locked for ${Math.ceil(data.lockout_remaining_s)} s`
+      : '🛑 EMERGENCY STOP (Space)';
   }).catch(() => {});
 }, 300);
 

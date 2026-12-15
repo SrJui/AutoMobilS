@@ -13,7 +13,10 @@
       <img src="{{ url_for('video_feed') }}" alt="Camera stream">
       <div class="row" style="margin-top: 10px;">
         <span>Video: <strong id="video_fps_val">0.0</strong> FPS · Detection: <strong id="fps_val">0.0</strong> FPS</span>
-        <span id="traffic_light_badge" class="badge badge-ok">No traffic light</span>
+        <span>
+          <span id="distance_badge" class="badge badge-manual">Distance: off</span>
+          <span id="traffic_light_badge" class="badge badge-ok">No traffic light</span>
+        </span>
       </div>
 
       <h2 style="margin-top: 16px;">WASD Real-Time Control
@@ -71,7 +74,7 @@
       <input type="range" id="duration" min="{{ cfg.TIMED_DRIVE_MIN_S }}" max="{{ cfg.TIMED_DRIVE_MAX_S }}" step="0.5" value="{{ cfg.TIMED_DRIVE_DEFAULT_S }}" oninput="$('time_out').innerText=parseFloat(this.value).toFixed(1)">
       <button class="btn btn-go" style="margin-top:8px;" onclick="startTimedDrive()">▶ Drive forward for the set time</button>
 
-      <button class="btn btn-stop" onclick="emergencyStop()">🛑 EMERGENCY STOP (Space)</button>
+      <button class="btn btn-stop" id="stop_btn" onclick="emergencyStop()">🛑 EMERGENCY STOP (Space)</button>
       <div class="status-box" id="status_text">Status: Ready</div>
     </div>
   </div>

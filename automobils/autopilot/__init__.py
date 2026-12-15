@@ -7,5 +7,6 @@ throttle while a lane-following rule still controls the steering.
 from .autopilot import Autopilot, merge_commands
 from .command import DriveCommand
 from .rules import Rule, default_rules
+from .world import WorldState
 
-__all__ = ["Autopilot", "DriveCommand", "Rule", "default_rules", "merge_commands"]
+__all__ = ["Autopilot", "DriveCommand", "Rule", "WorldState", "default_rules", "merge_commands"]

@@ -12,10 +12,11 @@ class Rule(ABC):
     name = "rule"
 
     @abstractmethod
-    def evaluate(self, vision, now):
+    def evaluate(self, world, now):
         """Return a DriveCommand (fields may be None) or None if the rule has no opinion.
 
-        ``vision`` is the latest VisionResult, ``now`` is time.time().
+        ``world`` is a WorldState (``world.vision`` is the latest, fresh VisionResult),
+        ``now`` is time.time().
         """
 
     def reset(self):

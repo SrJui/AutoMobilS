@@ -23,7 +23,8 @@ class TrafficLightStopRule(Rule):
     def reset(self):
         self._last_close_seen = None
 
-    def evaluate(self, vision, now):
+    def evaluate(self, world, now):
+        vision = world.vision
         lights = [d for d in vision.of_class(TRAFFIC_LIGHT) if d.confidence >= self.min_confidence]
         closest = max((vision.height_ratio(d) for d in lights), default=0.0)
 

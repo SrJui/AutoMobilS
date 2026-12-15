@@ -76,6 +76,12 @@ class CarController:
                 s.throttle_percent = 0
                 s.status_text = "⚠️ TRAFFIC LIGHT DETECTED -> forward blocked!"
 
+            # Obstacle brake (all modes): no driving forward when something is close in front.
+            # Reversing stays possible so the car can back away.
+            if self._obstacle_ahead() and s.throttle_percent > 0:
+                s.throttle_percent = 0
+                s.status_text = f"⚠️ OBSTACLE {s.front_distance_cm:.0f} cm ahead -> forward blocked!"
+
             s.throttle_percent = clamp(s.throttle_percent, -s.max_speed, s.max_speed)
             motor_pulse = self._motor_pulse(s.throttle_percent)
             steering_pulse = self._steering_pulse()
@@ -102,14 +108,23 @@ class CarController:
         self.pwm.set_pulse_us(s.motor_channel, config.NEUTRAL_US)
         self.pwm.set_pulse_us(s.steering_channel, 0)
 
-    def emergency_stop(self, text=None):
-        """Immediate stop: motor to neutral, steering off, back to manual mode."""
+    def emergency_stop(self, text=None, lockout_s=config.EMERGENCY_LOCKOUT_S):
+        """Immediate stop: motor to neutral, steering off, back to manual mode.
+
+        For ``lockout_s`` seconds afterwards all driving input (WASD, timed drive, autopilot,
+        mode buttons) is ignored.
+        """
         if text is None:
-            text = f"🛑 EMERGENCY STOP! Motor neutral ({config.NEUTRAL_US} µs), steering off."
+            text = f"🛑 EMERGENCY STOP! Motor neutral, inputs locked for {lockout_s:.0f} s."
         with self.lock:
             self._neutral()
             self.state.mode = DriveMode.MANUAL
+            if lockout_s > 0:
+                self.state.lockout_until = max(self.state.lockout_until, time.time() + lockout_s)
             self.state.status_text = text
+
+    def is_locked_out(self):
+        return self.state.lockout_remaining() > 0
 
     # ------------------------------------------------------------------
     # Modes
@@ -122,6 +137,9 @@ class CarController:
         """Switch the drive mode. The car always stops first, so no command carries over."""
         mode = DriveMode(mode)
         with self.lock:
+            if self.is_locked_out():
+                print(f"[MODE] Ignored ({mode.label}): emergency stop lockout active")
+                return
             if self.state.mode == mode:
                 return
             self._neutral()
@@ -137,7 +155,7 @@ class CarController:
         with self.lock:
             s = self.state
             s.last_heartbeat = time.time()
-            if s.mode == DriveMode.MANUAL and not s.timed_drive_active:
+            if s.mode == DriveMode.MANUAL and not s.timed_drive_active and not self.is_locked_out():
                 s.throttle_percent = clamp(int(throttle_percent), -100, 100)
                 s.steering_percent = clamp(int(steering_percent), -100, 100)
                 self.apply_controls()
@@ -146,7 +164,7 @@ class CarController:
         """Command from the autopilot; ignored unless the car is in self-driving mode."""
         with self.lock:
             s = self.state
-            if s.mode != DriveMode.SELF_DRIVING:
+            if s.mode != DriveMode.SELF_DRIVING or self.is_locked_out():
                 return
             s.throttle_percent = clamp(int(throttle_percent), -100, 100)
             s.steering_percent = clamp(int(steering_percent), -100, 100)
@@ -169,7 +187,7 @@ class CarController:
 
             # Channel change: switch off the old channels, put the motor on the new one to neutral
             if (new_steering, new_motor) != (s.steering_channel, s.motor_channel):
-                self.emergency_stop("Channels changed -> neutral")
+                self.emergency_stop("Channels changed -> neutral", lockout_s=0)
                 self.pwm.set_pulse_us(s.steering_channel, 0)
                 self.pwm.set_pulse_us(s.motor_channel, 0)
                 s.steering_channel, s.motor_channel = new_steering, new_motor
@@ -191,6 +209,8 @@ class CarController:
         Raises RuntimeError if not in manual mode or a timed drive is already running.
         """
         with self.lock:
+            if self.is_locked_out():
+                raise RuntimeError("Emergency stop lockout active")
             if self.state.mode != DriveMode.MANUAL:
                 raise RuntimeError("Timed drive is only available in manual mode")
             if self.state.timed_drive_active:
@@ -217,6 +237,9 @@ class CarController:
                 if s.auto_stop_at_traffic_light and s.traffic_light_detected:
                     end_text = "⚠️ TRAFFIC LIGHT -> automatic stop!"
                     break
+                if self._obstacle_ahead():
+                    end_text = f"⚠️ OBSTACLE {s.front_distance_cm:.0f} cm ahead -> automatic stop!"
+                    break
                 s.throttle_percent = speed
                 self.apply_controls()
             time.sleep(config.TIMED_DRIVE_TICK_S)
@@ -230,14 +253,21 @@ class CarController:
                 s.status_text = end_text
 
     # ------------------------------------------------------------------
-    # Watchdog & vision input
+    # Watchdog & sensor input
     # ------------------------------------------------------------------
     def _watchdog_loop(self):
-        """Stop the car when the browser stops sending heartbeats in WASD mode."""
+        """Stop the car when the browser stops sending heartbeats in WASD mode,
+        and announce the end of an emergency stop lockout."""
+        was_locked = False
         while True:
             time.sleep(config.WATCHDOG_INTERVAL_S)
             with self.lock:
                 s = self.state
+                locked = self.is_locked_out()
+                if was_locked and not locked:
+                    s.status_text = "Emergency stop released -> inputs accepted again"
+                    print("[STOP] Lockout over, inputs accepted again")
+                was_locked = locked
                 if (s.mode == DriveMode.MANUAL and not s.timed_drive_active and s.is_moving()
                         and time.time() - s.last_heartbeat > config.HEARTBEAT_TIMEOUT_S):
                     s.throttle_percent = 0
@@ -250,6 +280,25 @@ class CarController:
         with self.lock:
             self.state.traffic_light_detected = result.traffic_light_detected
             self.state.fps = round(result.fps, 1)
+
+    def set_front_distance(self, distance_cm):
+        """Called by the STM32 link with every filtered front distance reading (cm)."""
+        with self.lock:
+            s = self.state
+            s.front_distance_cm = distance_cm
+            s.front_distance_time = time.time()
+            if distance_cm < config.OBSTACLE_STOP_CM:
+                newly_blocked = not s.obstacle_blocked
+                s.obstacle_blocked = True
+                if newly_blocked and s.throttle_percent > 0:
+                    self.apply_controls()  # brake now, not at the next command
+            elif distance_cm > config.OBSTACLE_RELEASE_CM:
+                s.obstacle_blocked = False
+
+    def _obstacle_ahead(self):
+        """True if a fresh distance reading says something is too close in front."""
+        s = self.state
+        return s.obstacle_blocked and s.fresh_front_distance() is not None
 
     def snapshot(self):
         with self.lock:

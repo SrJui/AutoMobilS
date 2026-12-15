@@ -35,6 +35,28 @@ TIMED_DRIVE_MAX_S = 10.0
 TIMED_DRIVE_DEFAULT_S = 2.0
 TIMED_DRIVE_TICK_S = 0.05
 
+EMERGENCY_LOCKOUT_S = 10.0             # after an emergency stop, all driving input is ignored this long
+
+# ==========================================
+# STM32 LINK & ULTRASONIC SENSOR
+# ==========================================
+# The front ultrasonic sensor (PA0/PA1) is read by the STM32, which sends its data to the Pi over
+# UART: STM32 PB6/PB7 <-> Pi GPIO14/15 (/dev/serial0). Use tools/uart_sniffer.py to see what the
+# firmware sends, then set the baud rate and FRONT_DISTANCE_REGEX to match and enable it.
+ULTRASONIC_ENABLED = False             # keep False until the message format is configured
+STM32_SERIAL_PORT = "/dev/serial0"
+STM32_BAUD = 115200
+# Regex applied to every text line from the STM32; group 1 must be the front distance.
+FRONT_DISTANCE_REGEX = r"(-?\d+(?:\.\d+)?)"
+FRONT_DISTANCE_TO_CM = 1.0             # factor from the firmware's unit to cm (mm -> 0.1)
+DISTANCE_MIN_VALID_CM = 2.0            # readings below/above are sensor errors and ignored
+DISTANCE_MAX_VALID_CM = 400.0
+DISTANCE_MEDIAN_WINDOW = 3             # median over the last N readings filters single outliers
+DISTANCE_MAX_AGE_S = 0.5               # older readings count as "no data"
+
+OBSTACLE_STOP_CM = 25.0                # block driving forward below this front distance
+OBSTACLE_RELEASE_CM = 30.0             # ... until the distance is above this again (hysteresis)
+
 # ==========================================
 # MODE BUTTONS (BCM pin numbers)
 # ==========================================
