@@ -61,6 +61,10 @@ TRAFFIC_LIGHT_RESUME_AFTER_S = 1.0     # keep stopping this long after the light
 # CAMERA & OBJECT DETECTION
 # ==========================================
 CAMERA_INDEX = 0
+# Capture backend: "v4l2" talks to the webcam directly on Linux. OpenCV's default on the Pi can
+# be GStreamer, which handles resolution/FPS changes very slowly or not at all.
+# If the backend cannot open the camera, OpenCV's default backend is used instead.
+CAMERA_BACKEND = "v4l2"                # "v4l2" or "any"
 CAMERA_RESOLUTION = (320, 240)
 CAMERA_FPS = 15                        # lower = less frame decoding CPU taken from YOLO
 CAMERA_WARMUP_S = 1.0
