@@ -1,0 +1,216 @@
+"""Translates throttle/steering commands into PWM pulses and enforces safety stops."""
+import threading
+import time
+
+from .. import config
+from .state import CarState, clamp
+
+
+class CarController:
+    """Owns the car state and all writes to the PWM driver.
+
+    All public methods are thread-safe; ``lock`` protects both the state and hardware access.
+    """
+
+    def __init__(self, pwm, state=None):
+        self.pwm = pwm
+        self.state = state or CarState()
+        self.lock = threading.RLock()
+        self._servo_timer = None
+
+    def start(self):
+        """Arm the ESC at neutral and start the heartbeat watchdog."""
+        with self.lock:
+            self.pwm.set_pulse_us(self.state.motor_channel, config.NEUTRAL_US)
+            self.pwm.set_pulse_us(self.state.steering_channel, 0)
+        threading.Thread(target=self._watchdog_loop, daemon=True, name="watchdog").start()
+
+    # ------------------------------------------------------------------
+    # Pulse calculation
+    # ------------------------------------------------------------------
+    def _steering_pulse(self):
+        s = self.state
+        center = clamp(int(s.steering_center_us),
+                       config.STEERING_CENTER_MIN_US, config.STEERING_CENTER_MAX_US)
+        percent = clamp(int(s.steering_percent), -100, 100)
+        pulse = center + config.STEERING_DIRECTION * percent / 100.0 * config.STEERING_RANGE_US
+        return clamp(int(pulse), config.PULSE_MIN_US, config.PULSE_MAX_US)
+
+    def _motor_pulse(self, throttle_percent):
+        throttle = clamp(int(throttle_percent), -100, 100)
+        if throttle == 0:
+            return config.NEUTRAL_US
+        sign = -1 if self.state.inverted else 1
+        pulse = config.NEUTRAL_US + sign * throttle / 100.0 * config.MOTOR_RANGE_US
+        return clamp(int(pulse), config.PULSE_MIN_US, config.PULSE_MAX_US)
+
+    # ------------------------------------------------------------------
+    # Steering servo idle handling
+    # ------------------------------------------------------------------
+    def _cancel_servo_timer(self):
+        if self._servo_timer is not None:
+            self._servo_timer.cancel()
+            self._servo_timer = None
+
+    def _servo_idle(self):
+        """Switch off the steering signal once nothing moves (the ESC stays at neutral)."""
+        with self.lock:
+            s = self.state
+            if not s.is_moving() and not s.timed_drive_active:
+                self.pwm.set_pulse_us(s.steering_channel, 0)
+
+    # ------------------------------------------------------------------
+    # Core control
+    # ------------------------------------------------------------------
+    def apply_controls(self):
+        """Write throttle_percent / steering_percent to the PCA9685."""
+        with self.lock:
+            s = self.state
+            # Traffic light emergency brake: block forward motion
+            if s.auto_stop_at_traffic_light and s.traffic_light_detected and s.throttle_percent > 0:
+                s.throttle_percent = 0
+                s.status_text = "⚠️ TRAFFIC LIGHT DETECTED -> forward blocked!"
+
+            s.throttle_percent = clamp(s.throttle_percent, -s.max_speed, s.max_speed)
+            motor_pulse = self._motor_pulse(s.throttle_percent)
+            steering_pulse = self._steering_pulse()
+            self.pwm.set_pulse_us(s.motor_channel, motor_pulse)
+            self.pwm.set_pulse_us(s.steering_channel, steering_pulse)
+
+            if s.is_moving():
+                s.status_text = (f"Throttle: {s.throttle_percent}% ({motor_pulse}µs) | "
+                                 f"Steering: {s.steering_percent}% ({steering_pulse}µs)")
+
+            self._cancel_servo_timer()
+            if not s.is_moving() and not s.timed_drive_active:
+                self._servo_timer = threading.Timer(config.SERVO_IDLE_AFTER_S, self._servo_idle)
+                self._servo_timer.daemon = True
+                self._servo_timer.start()
+
+    def emergency_stop(self, text=None):
+        """Immediate stop: motor to neutral, steering off."""
+        if text is None:
+            text = f"🛑 EMERGENCY STOP! Motor neutral ({config.NEUTRAL_US} µs), steering off."
+        with self.lock:
+            s = self.state
+            self._cancel_servo_timer()
+            s.timed_drive_active = False
+            s.throttle_percent = 0
+            s.steering_percent = 0
+            self.pwm.set_pulse_us(s.motor_channel, config.NEUTRAL_US)
+            self.pwm.set_pulse_us(s.steering_channel, 0)
+            s.status_text = text
+
+    def drive(self, throttle_percent, steering_percent):
+        """Manual (WASD) command. Also counts as a heartbeat for the watchdog."""
+        with self.lock:
+            s = self.state
+            s.last_heartbeat = time.time()
+            if not s.timed_drive_active:
+                s.throttle_percent = clamp(int(throttle_percent), -100, 100)
+                s.steering_percent = clamp(int(steering_percent), -100, 100)
+                self.apply_controls()
+
+    def update_settings(self, steering_channel=None, motor_channel=None, steering_center_us=None,
+                        max_speed=None, inverted=None, auto_stop_at_traffic_light=None):
+        """Apply calibration settings; ``None`` keeps the current value.
+
+        Raises ValueError if steering and motor would share a channel.
+        """
+        with self.lock:
+            s = self.state
+            new_steering = clamp(int(_or(steering_channel, s.steering_channel)), 0, config.MAX_PCA_CHANNEL)
+            new_motor = clamp(int(_or(motor_channel, s.motor_channel)), 0, config.MAX_PCA_CHANNEL)
+            if new_steering == new_motor:
+                raise ValueError("Steering and motor channel must be different")
+
+            # Channel change: switch off the old channels, put the motor on the new one to neutral
+            if (new_steering, new_motor) != (s.steering_channel, s.motor_channel):
+                self.emergency_stop("Channels changed -> neutral")
+                self.pwm.set_pulse_us(s.steering_channel, 0)
+                self.pwm.set_pulse_us(s.motor_channel, 0)
+                s.steering_channel, s.motor_channel = new_steering, new_motor
+                self.pwm.set_pulse_us(new_motor, config.NEUTRAL_US)
+
+            s.steering_center_us = clamp(int(_or(steering_center_us, s.steering_center_us)),
+                                         config.STEERING_CENTER_MIN_US, config.STEERING_CENTER_MAX_US)
+            s.max_speed = clamp(int(_or(max_speed, s.max_speed)), config.MIN_MAX_SPEED, 100)
+            s.inverted = bool(_or(inverted, s.inverted))
+            s.auto_stop_at_traffic_light = bool(
+                _or(auto_stop_at_traffic_light, s.auto_stop_at_traffic_light))
+
+    # ------------------------------------------------------------------
+    # Timed drive
+    # ------------------------------------------------------------------
+    def start_timed_drive(self, speed=None, duration_s=config.TIMED_DRIVE_DEFAULT_S):
+        """Start driving forward for a fixed time in a background thread.
+
+        Returns False if a timed drive is already running.
+        """
+        with self.lock:
+            if self.state.timed_drive_active:
+                return False
+            speed = clamp(int(_or(speed, self.state.max_speed)), 0, self.state.max_speed)
+            duration_s = clamp(float(duration_s), config.TIMED_DRIVE_MIN_S, config.TIMED_DRIVE_MAX_S)
+        threading.Thread(target=self._timed_drive, args=(speed, duration_s),
+                         daemon=True, name="timed-drive").start()
+        return True
+
+    def _timed_drive(self, speed, duration_s):
+        with self.lock:
+            if self.state.timed_drive_active:
+                return
+            self.state.timed_drive_active = True
+            self._cancel_servo_timer()
+
+        end_text = f"Timed drive finished (neutral {config.NEUTRAL_US} µs)"
+        end = time.time() + duration_s
+        while time.time() < end:
+            with self.lock:
+                s = self.state
+                if not s.timed_drive_active:
+                    return  # emergency stop already took care of everything
+                if s.auto_stop_at_traffic_light and s.traffic_light_detected:
+                    end_text = "⚠️ TRAFFIC LIGHT -> automatic stop!"
+                    break
+                s.throttle_percent = speed
+                self.apply_controls()
+            time.sleep(config.TIMED_DRIVE_TICK_S)
+
+        with self.lock:
+            s = self.state
+            if s.timed_drive_active:
+                s.timed_drive_active = False
+                s.throttle_percent = 0
+                self.apply_controls()
+                s.status_text = end_text
+
+    # ------------------------------------------------------------------
+    # Watchdog & vision input
+    # ------------------------------------------------------------------
+    def _watchdog_loop(self):
+        """Stop the car when the browser stops sending heartbeats in WASD mode."""
+        while True:
+            time.sleep(config.WATCHDOG_INTERVAL_S)
+            with self.lock:
+                s = self.state
+                if (not s.timed_drive_active and s.is_moving()
+                        and time.time() - s.last_heartbeat > config.HEARTBEAT_TIMEOUT_S):
+                    s.throttle_percent = 0
+                    s.steering_percent = 0
+                    self.apply_controls()
+                    s.status_text = "Auto stop (key released / timeout)"
+
+    def set_vision_result(self, traffic_light_detected, fps):
+        """Called by the detection pipeline after every processed frame."""
+        with self.lock:
+            self.state.traffic_light_detected = traffic_light_detected
+            self.state.fps = round(fps, 1)
+
+    def snapshot(self):
+        with self.lock:
+            return self.state.to_dict()
+
+
+def _or(value, default):
+    return default if value is None else value

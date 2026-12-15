@@ -1,0 +1,108 @@
+const $ = (id) => document.getElementById(id);
+const pressed = { w: false, a: false, s: false, d: false };
+
+function post(url, body) {
+  return fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {})
+  }).catch(() => {});
+}
+
+function anyPressed() {
+  return Object.values(pressed).some(Boolean);
+}
+
+function updateKeyVisuals() {
+  document.querySelectorAll('.key').forEach(el =>
+    el.classList.toggle('active', !!pressed[el.dataset.key]));
+}
+
+function sendControl() {
+  const max = parseInt($('speed').value);
+  const throttle = (pressed.w === pressed.s) ? 0 : (pressed.w ? max : -max);
+  const steering = (pressed.a === pressed.d) ? 0 : (pressed.d ? 100 : -100);
+  post('/control', { throttle, steering });
+}
+
+function setKey(k, down) {
+  if (pressed[k] === down) return;
+  pressed[k] = down;
+  updateKeyVisuals();
+  sendControl();
+}
+
+function clearKeys() {
+  for (const k in pressed) pressed[k] = false;
+  updateKeyVisuals();
+}
+
+function releaseAll() {
+  const any = anyPressed();
+  clearKeys();
+  if (any) sendControl();
+}
+
+// Mouse/touch on the on-screen keys
+document.querySelectorAll('.key').forEach(el => {
+  const k = el.dataset.key;
+  el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); setKey(k, true); });
+  ['pointerup', 'pointercancel'].forEach(ev => el.addEventListener(ev, () => setKey(k, false)));
+});
+
+// Keyboard
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  const k = e.key.toLowerCase();
+  if (k === ' ') { e.preventDefault(); emergencyStop(); return; }
+  if (k in pressed) setKey(k, true);
+});
+window.addEventListener('keyup', (e) => {
+  const k = e.key.toLowerCase();
+  if (k in pressed) setKey(k, false);
+});
+window.addEventListener('blur', releaseAll);
+
+// Heartbeat every 200 ms while a key is held
+setInterval(() => { if (anyPressed()) sendControl(); }, 200);
+
+function updateSettings() {
+  post('/settings', {
+    steering_channel: parseInt($('steering_channel').value),
+    motor_channel: parseInt($('motor_channel').value),
+    steering_center_us: parseInt($('steering_center_us').value),
+    max_speed: parseInt($('speed').value),
+    inverted: $('inverted').checked,
+    auto_stop_at_traffic_light: $('auto_stop_at_traffic_light').checked
+  });
+}
+
+function testCenter() {
+  updateSettings();
+  post('/control', { throttle: 0, steering: 0 });
+}
+
+function startTimedDrive() {
+  post('/drive_timed', {
+    speed: parseInt($('speed').value),
+    duration: parseFloat($('duration').value)
+  });
+}
+
+function emergencyStop() {
+  clearKeys();
+  post('/stop');
+}
+
+// Status polling
+setInterval(() => {
+  fetch('/status').then(r => r.json()).then(data => {
+    $('status_text').innerText = 'Status: ' + data.status_text;
+    $('fps_val').innerText = data.fps;
+    const badge = $('traffic_light_badge');
+    badge.className = data.traffic_light_detected ? 'badge badge-warn' : 'badge badge-ok';
+    badge.innerText = data.traffic_light_detected ? '🚦 TRAFFIC LIGHT DETECTED' : 'No traffic light';
+  }).catch(() => {});
+}, 300);
+
+updateSettings();  // push the UI values to the server on page load

@@ -1,0 +1,58 @@
+"""Central configuration for the RC car: PWM timing, vision and web server settings."""
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+# ==========================================
+# PWM / ACTUATORS (PCA9685)
+# ==========================================
+PWM_FREQUENCY_HZ = 50                  # standard for RC servos & ESCs
+PWM_PERIOD_US = 1_000_000 / PWM_FREQUENCY_HZ
+NEUTRAL_US = 1500                      # ESC neutral / servo center
+PULSE_MIN_US = 1000
+PULSE_MAX_US = 2000
+
+STEERING_RANGE_US = 350                # max travel left/right of center
+STEERING_DIRECTION = -1                # -1: D (right) lowers the pulse; +1: D raises it
+STEERING_CENTER_MIN_US = 1100
+STEERING_CENTER_MAX_US = 1900
+MOTOR_RANGE_US = 500
+
+DEFAULT_STEERING_CHANNEL = 0
+DEFAULT_MOTOR_CHANNEL = 1
+MAX_PCA_CHANNEL = 15
+
+DEFAULT_MAX_SPEED = 40                 # percent
+MIN_MAX_SPEED = 15                     # lowest selectable speed limit, percent
+DEFAULT_INVERTED = True                # True: forward = pulse < 1500 µs
+
+HEARTBEAT_TIMEOUT_S = 0.5              # stop WASD driving if the browser goes silent this long
+SERVO_IDLE_AFTER_S = 0.5               # switch off the steering signal so the servo does not hum
+WATCHDOG_INTERVAL_S = 0.1
+
+TIMED_DRIVE_MIN_S = 0.5
+TIMED_DRIVE_MAX_S = 10.0
+TIMED_DRIVE_DEFAULT_S = 2.0
+TIMED_DRIVE_TICK_S = 0.05
+
+# ==========================================
+# CAMERA & OBJECT DETECTION
+# ==========================================
+CAMERA_INDEX = 0
+CAMERA_RESOLUTION = (320, 240)
+CAMERA_WARMUP_S = 1.0
+
+YOLO_CFG = PROJECT_ROOT / "yolov4-tiny.cfg"
+YOLO_WEIGHTS = PROJECT_ROOT / "yolov4-tiny.weights"
+YOLO_INPUT_SIZE = (320, 320)
+CONFIDENCE_MIN = 0.35
+NMS_THRESHOLD = 0.45
+
+OPENCV_THREADS = 4                     # Pi 3 B+: 4 cores
+JPEG_QUALITY = 70
+
+# ==========================================
+# WEB SERVER
+# ==========================================
+WEB_HOST = "0.0.0.0"
+WEB_PORT = 5000

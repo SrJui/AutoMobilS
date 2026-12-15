@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>RC Car WASD Cockpit</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h2>Live Camera &amp; YOLOv4-tiny</h2>
+      <img src="{{ url_for('video_feed') }}" alt="Camera stream">
+      <div class="row" style="margin-top: 10px;">
+        <span>FPS: <strong id="fps_val">0.0</strong></span>
+        <span id="traffic_light_badge" class="badge badge-ok">No traffic light</span>
+      </div>
+
+      <h2 style="margin-top: 16px;">WASD Real-Time Control</h2>
+      <div class="wasd-grid">
+        <div></div><div class="key" data-key="w">W<small>Forward</small></div><div></div>
+        <div class="key" data-key="a">A<small>Left</small></div>
+        <div class="key" data-key="s">S<small>Reverse</small></div>
+        <div class="key" data-key="d">D<small>Right</small></div>
+      </div>
+      <div class="hint">Hold keys pressed (Space = emergency stop)</div>
+    </div>
+
+    <div class="card">
+      <h2>Settings &amp; Calibration</h2>
+      <div class="row">
+        <span>Steering channel:
+          <select id="steering_channel" onchange="updateSettings()">
+            {% for ch in range(4) %}<option value="{{ ch }}"{% if ch == cfg.DEFAULT_STEERING_CHANNEL %} selected{% endif %}>{{ ch }}</option>{% endfor %}
+          </select>
+        </span>
+        <span>Motor channel:
+          <select id="motor_channel" onchange="updateSettings()">
+            {% for ch in range(4) %}<option value="{{ ch }}"{% if ch == cfg.DEFAULT_MOTOR_CHANNEL %} selected{% endif %}>{{ ch }}</option>{% endfor %}
+          </select>
+        </span>
+      </div>
+
+      <div class="row">
+        <span>Steering center (µs):</span>
+        <div>
+          <input type="number" id="steering_center_us" min="{{ cfg.STEERING_CENTER_MIN_US }}" max="{{ cfg.STEERING_CENTER_MAX_US }}" step="10" value="{{ cfg.NEUTRAL_US }}" style="width:75px;" onchange="updateSettings()">
+          <button class="btn btn-small" onclick="testCenter()">Test</button>
+        </div>
+      </div>
+
+      <div class="row">
+        <span>Max. speed:</span>
+        <span><strong id="speed_out">{{ cfg.DEFAULT_MAX_SPEED }}</strong> %</span>
+      </div>
+      <input type="range" id="speed" min="{{ cfg.MIN_MAX_SPEED }}" max="100" value="{{ cfg.DEFAULT_MAX_SPEED }}" oninput="$('speed_out').innerText=this.value; updateSettings()">
+
+      <div style="margin: 10px 0;">
+        <label style="display:block; margin-bottom:6px;"><input type="checkbox" id="inverted"{% if cfg.DEFAULT_INVERTED %} checked{% endif %} onchange="updateSettings()"> Forward inverted (&lt; {{ cfg.NEUTRAL_US }} µs)</label>
+        <label style="display:block;"><input type="checkbox" id="auto_stop_at_traffic_light" checked onchange="updateSettings()"> Auto stop at traffic light</label>
+      </div>
+
+      <h2>Timed Drive</h2>
+      <div class="row">
+        <span>Drive time:</span>
+        <span><strong id="time_out">{{ "%.1f"|format(cfg.TIMED_DRIVE_DEFAULT_S) }}</strong> s</span>
+      </div>
+      <input type="range" id="duration" min="{{ cfg.TIMED_DRIVE_MIN_S }}" max="{{ cfg.TIMED_DRIVE_MAX_S }}" step="0.5" value="{{ cfg.TIMED_DRIVE_DEFAULT_S }}" oninput="$('time_out').innerText=parseFloat(this.value).toFixed(1)">
+      <button class="btn btn-go" style="margin-top:8px;" onclick="startTimedDrive()">▶ Drive forward for the set time</button>
+
+      <button class="btn btn-stop" onclick="emergencyStop()">🛑 EMERGENCY STOP (Space)</button>
+      <div class="status-box" id="status_text">Status: Ready</div>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
