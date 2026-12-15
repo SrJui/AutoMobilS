@@ -25,6 +25,7 @@ class CarController:
         self.lock = threading.RLock()
         self._servo_timer = None
         self._last_autopilot_cmd = 0.0
+        self._last_link = time.monotonic()
 
     def start(self):
         """Arm the ESC at neutral and start the heartbeat watchdog."""
@@ -262,6 +263,9 @@ class CarController:
                 if s.auto_stop_at_traffic_light and s.traffic_light_detected:
                     end_text = "⚠️ TRAFFIC LIGHT -> automatic stop!"
                     break
+                if self._link_age() > config.LINK_TIMEOUT_S:
+                    end_text = "⚠️ No connection to the PC -> automatic stop!"
+                    break
                 if self._obstacle_ahead():
                     end_text = f"⚠️ OBSTACLE {s.front_distance_cm:.0f} cm ahead -> automatic stop!"
                     break
@@ -313,6 +317,9 @@ class CarController:
                         s.status_text = "⚠️ Autopilot not responding -> stop"
                         log.error("Autopilot sent no command for %.1f s -> motor neutral",
                                   now - self._last_autopilot_cmd)
+                    if (s.mode == DriveMode.SELF_DRIVING
+                            and self._link_age() > config.LINK_LOST_S):
+                        self.end_self_driving("No connection to the PC")
                     if now >= next_pwm_check and hasattr(self.pwm, "check"):
                         next_pwm_check = now + config.PWM_CHECK_INTERVAL_S
                         if not self.pwm.check():
@@ -320,11 +327,18 @@ class CarController:
             except Exception:
                 log.exception("Watchdog error (continuing)")
 
-    def set_vision_result(self, result):
-        """Called by the detection pipeline with every new VisionResult."""
+    def link_seen(self):
+        """Called for every request from the PC."""
+        self._last_link = time.monotonic()
+
+    def _link_age(self):
+        return time.monotonic() - self._last_link
+
+    def set_vision(self, traffic_light_detected, fps):
+        """Called with the PC's detection result for every processed frame."""
         with self.lock:
-            self.state.traffic_light_detected = result.traffic_light_detected
-            self.state.fps = round(result.fps, 1)
+            self.state.traffic_light_detected = traffic_light_detected
+            self.state.fps = round(fps, 1)
 
     def set_front_distance(self, distance_cm):
         """Called by the STM32 link with every filtered front distance reading (cm)."""
@@ -348,6 +362,7 @@ class CarController:
     def snapshot(self):
         with self.lock:
             data = self.state.to_dict()
+            data["car_time"] = time.monotonic()  # the PC sends it back with its commands
             data["i2c_errors"] = getattr(self.pwm, "error_count", 0)
             data["pca_resets"] = getattr(self.pwm, "reset_count", 0)
             return data

@@ -45,7 +45,7 @@ class DetectionPipeline:
             now = time.time()
             fps = 1.0 / max(now - start, 1e-6)
             height, width = frame.shape[:2]
-            result = VisionResult(detections, width, height, now, fps)
+            result = VisionResult(detections, width, height, now, fps, frame_id)
             self.latest_result = result
             for listener in self._listeners:
                 try:

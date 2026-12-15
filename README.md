@@ -1,21 +1,44 @@
 # AutoMobilS
 
-Camera-based RC car control on a Raspberry Pi. A webcam streams video to the Pi, which runs
-YOLO object detection (mainly traffic lights) and drives the car's steering servo and ESC
-through a PCA9685 PWM board. A web cockpit shows the annotated video stream and allows
-manual WASD control; a rule-based autopilot drives the car in self-driving mode.
+Camera-based RC car control, split over two computers connected by WLAN:
 
-## Start using all cores
+- **Raspberry Pi** (`main.py`): webcam, steering servo and ESC (PCA9685), ultrasonic sensor, mode
+  buttons and all safety stops.
+- **PC, Mac or Windows** (`pc_main.py`): YOLOv8 object detection (mainly traffic lights), the
+  rule-based autopilot and the web cockpit with live video and WASD control.
 
-```bash
-OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 python3 main.py
-```
+## Start
 
-Then open `http://<PI-IP>:5000` in a browser.
+Both computers need the same version of this repository and must be in the same WLAN (best: your
+own 5 GHz router or hotspot; school and guest networks often block traffic between devices).
+
+1. On the Pi: `python3 main.py`. `hostname -I` shows its IP address.
+2. On the PC, once:
+   ```bash
+   python3 -m venv .venv
+   .venv/bin/pip install -r requirements-pc.txt        # Windows: .venv\Scripts\pip
+   ```
+3. On the PC: `.venv/bin/python pc_main.py --pi <PI-IP>` (Windows: `.venv\Scripts\python`)
+4. Open `http://localhost:8000`.
+
+Run only one PC program per car. There is no password: anyone in the same WLAN can control the car.
+
+## When the WLAN is slow or lost
+
+The PC fetches the newest frame and sends commands stamped with the Pi's clock; the Pi decides:
+
+- Commands based on a frame or status older than `COMMAND_MAX_AGE_S` (0.5 s) are rejected; late
+  WASD or autopilot commands stop the car.
+- No commands any more: the motor goes to neutral after 0.5 s. A timed drive ends as well.
+- PC silent for `LINK_LOST_S` (3 s): self-driving is switched off and does not resume by itself.
+- The PC repeats an emergency stop until the Pi has confirmed it.
+
+**Check on the real car, wheels in the air:** drive, then switch off the PC's WLAN. The wheels must
+stop. Do this before the first run on the ground.
 
 ## Drive modes
 
-Two push buttons switch the mode (BCM numbering, each button wired between the pin and GND;
+The cockpit and two push buttons on the car switch the mode (BCM numbering, each button wired between the pin and GND;
 the internal pull-up is used):
 
 | Button  | Mode                                                        |
@@ -58,6 +81,7 @@ the right priority in `default_rules()`.
 
 **Calibrating "close":** place the car where it should stop in front of the light and adjust
 `TRAFFIC_LIGHT_STOP_HEIGHT_RATIO` in `config.py`; the status line shows the measured ratio.
+Recalibrate after changing the YOLO model.
 
 ## Ultrasonic sensor (obstacle stop)
 
@@ -113,10 +137,12 @@ grounds are connected.
 ## Project structure
 
 ```
-main.py                      Entry point: wires hardware, vision, autopilot and web server
+main.py                      Pi: wires camera, hardware, controller and the HTTP interface
+pc_main.py                   PC: wires detection, autopilot and web cockpit
 automobils/
   config.py                  All tunable constants (PWM, channels, buttons, autopilot, YOLO, ...)
   diagnostics.py             Logging, Pi power/temperature/memory monitor, freeze detection
+  remote.py                  PC side of the link: RemoteCamera and RemoteCar (talk to the Pi)
   hardware/pwm.py            PCA9685 driver (RC pulses in µs, reset recovery) and the
                              non-blocking PwmOutputThread
   hardware/buttons.py        GPIO mode buttons (gpiozero)
@@ -131,32 +157,38 @@ automobils/
   autopilot/rules/           Rule base class, obstacle stop, traffic light stop, cruise,
                              default rule order
   vision/camera.py           Threaded webcam capture
-  vision/detector.py         YOLOv4-tiny detector (OpenCV DNN) returning Detection objects
+  vision/detector.py         YOLOv8 detector returning Detection objects
   vision/result.py           VisionResult: detections + frame size + timestamp per frame
-  vision/coco.py             COCO class names
+  vision/coco.py             Class names used by the rules
   vision/drawing.py          Bounding box / FPS overlays
   vision/pipeline.py         Detection loop + result listeners
   vision/streaming.py        MJPEG browser stream (own rate, overlays latest detections)
-  web/app.py                 Flask routes
+  web/app.py                 Flask routes of the cockpit and the shared commands
+  web/car_api.py             Pi side of the link: frames, autopilot commands, late-command check
   web/templates/index.html   Cockpit page
   web/static/                Cockpit CSS and JavaScript
 tools/uart_sniffer.py        Shows what the STM32 sends over UART (to find its format)
+tests/test_link.py           Link and safety tests with a simulated car (run on the PC)
 ```
 
-Model files (`yolov4-tiny.cfg`, `yolov4-tiny.weights`) are expected in the project root.
+The model file `yolov8n.pt` is expected in the project root (only used on the PC).
+
+Tests, on the PC: `.venv/bin/python -m unittest discover tests`
 
 ## Dependencies
 
-- Python 3.9+, NumPy, Flask
-- OpenCV **4.x** (`cv2`) with DNN module — OpenCV 5 removed `readNetFromDarknet`, which YOLOv4-tiny needs
+PC: see `requirements-pc.txt`.
+
+Pi:
+
+- Python 3.9+, NumPy, Flask, OpenCV (`cv2`)
 - `adafruit-circuitpython-pca9685` and `adafruit-blinka` (for `board` / `busio`)
 - `gpiozero` (preinstalled on Raspberry Pi OS)
 - `pyserial` (`sudo apt install python3-serial`), only needed with the ultrasonic sensor enabled
 
 ## Performance tuning
 
-The browser video and the object detection run independently: the video streams at up to
-`STREAM_MAX_FPS` with the latest detection boxes drawn on top, while YOLO processes frames as
-fast as the Pi allows (the cockpit shows both rates). Detection speed is mostly set by
-`YOLO_INPUT_SIZE` in `config.py` (default 256; 224 or 192 are faster but detect small or
-distant objects less reliably).
+The cockpit shows the video and the detection rate. Detection takes about 8 ms per frame on an M3
+Pro, so the camera (`CAMERA_FPS`) and the WLAN set the pace. If the video FPS is low, reduce
+`CAMERA_RESOLUTION` to `(320, 240)` in `config.py` on the Pi. On a PC without a GPU, reduce
+`YOLO_INPUT_SIZE` (e.g. 416 or 320).

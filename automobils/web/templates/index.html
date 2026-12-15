@@ -9,7 +9,7 @@
 <body>
   <div class="container">
     <div class="card">
-      <h2>Live Camera &amp; YOLOv4-tiny</h2>
+      <h2>Live Camera &amp; YOLOv8</h2>
       <img src="{{ url_for('video_feed') }}" alt="Camera stream">
       <div class="row" style="margin-top: 10px;">
         <span>Video: <strong id="video_fps_val">0.0</strong> FPS · Detection: <strong id="fps_val">0.0</strong> FPS</span>
@@ -21,6 +21,10 @@
 
       <h2 style="margin-top: 16px;">WASD Real-Time Control
         <span id="mode_badge" class="badge badge-manual" style="float:right;">Manual (WASD)</span></h2>
+      <div class="row">
+        <button class="btn btn-mode" onclick="this.blur(); setMode('manual')">Manual</button>
+        <button class="btn btn-mode" onclick="this.blur(); setMode('self_driving')">Self-driving</button>
+      </div>
       <div class="wasd-grid">
         <div></div><div class="key" data-key="w">W<small>Forward</small></div><div></div>
         <div class="key" data-key="a">A<small>Left</small></div>

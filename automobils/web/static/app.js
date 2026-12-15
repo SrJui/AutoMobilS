@@ -52,9 +52,9 @@ document.querySelectorAll('.key').forEach(el => {
 
 // Keyboard
 window.addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   const k = e.key.toLowerCase();
-  if (k === ' ') { e.preventDefault(); emergencyStop(); return; }
+  if (k === ' ') { e.preventDefault(); emergencyStop(); return; }  // works from any control
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   if (k in pressed) setKey(k, true);
 });
 window.addEventListener('keyup', (e) => {
@@ -87,6 +87,10 @@ function startTimedDrive() {
     speed: parseInt($('speed').value),
     duration: parseFloat($('duration').value)
   });
+}
+
+function setMode(mode) {
+  post('/mode', { mode });
 }
 
 function emergencyStop() {

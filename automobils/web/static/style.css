@@ -10,6 +10,7 @@ input[type=range] { width: 100%; accent-color: #3b82f6; }
 select, input[type=number] { background: #141619; color: #fff; border: 1px solid #374151; border-radius: 6px; padding: 6px; font-size: 0.9rem; }
 .btn { width: 100%; padding: 11px; border: none; border-radius: 8px; font-size: 0.95rem; font-weight: 600; cursor: pointer; margin-bottom: 8px; }
 .btn-small { width: auto; padding: 6px 10px; font-size: 0.85rem; margin-bottom: 0; background: #374151; color: #fff; }
+.btn-mode { background: #374151; color: #fff; margin-bottom: 0; }
 .btn-go { background: #10b981; color: #fff; }
 .btn-stop { background: #ef4444; color: #fff; font-size: 1.05rem; padding: 14px; }
 .status-box { background: #141619; padding: 10px; border-radius: 8px; font-family: monospace; font-size: 0.85rem; border-left: 4px solid #3b82f6; margin-top: 8px; }

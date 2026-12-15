@@ -9,6 +9,7 @@ class VisionResult:
     frame_height: int = 0
     timestamp: float = 0.0                           # time.time() when the frame was processed
     fps: float = 0.0
+    frame_id: float = 0.0                            # capture time on the Pi's clock
 
     def of_class(self, class_name):
         return [d for d in self.detections if d.class_name == class_name]

@@ -96,22 +96,30 @@ CAMERA_INDEX = 0
 # be GStreamer, which handles resolution/FPS changes very slowly or not at all.
 # If the backend cannot open the camera, OpenCV's default backend is used instead.
 CAMERA_BACKEND = "v4l2"                # "v4l2" or "any"
-CAMERA_RESOLUTION = (320, 240)
-CAMERA_FPS = 15                        # lower = less frame decoding CPU taken from YOLO
+CAMERA_RESOLUTION = (640, 480)         # weak WLAN / low video FPS: try (320, 240)
+CAMERA_FPS = 15                        # lower = less CPU on the Pi and less WLAN traffic
 CAMERA_WARMUP_S = 1.0
 
-YOLO_CFG = PROJECT_ROOT / "yolov4-tiny.cfg"
-YOLO_WEIGHTS = PROJECT_ROOT / "yolov4-tiny.weights"
-# Network input size, must be a multiple of 32. Detection time scales roughly with the pixel
-# count: 320 -> 256 is ~1.5x faster, 224 ~2x, 192 ~2.8x. Smaller sizes miss small/distant
-# objects first; close traffic lights (the ones the autopilot stops for) stay detectable.
-YOLO_INPUT_SIZE = (256, 256)
+YOLO_MODEL = PROJECT_ROOT / "yolov8n.pt"
+YOLO_INPUT_SIZE = 640                  # multiple of 32; smaller = faster, misses distant objects
 CONFIDENCE_MIN = 0.35
 NMS_THRESHOLD = 0.45
 
 OPENCV_THREADS = 4                     # Pi 3 B+: 4 cores
 JPEG_QUALITY = 70
 STREAM_MAX_FPS = 15                    # browser video rate, independent of the detection rate
+
+# ==========================================
+# WLAN LINK BETWEEN PI AND PC
+# ==========================================
+COMMAND_MAX_AGE_S = 0.5                # Pi: reject commands based on older frames / status
+LINK_TIMEOUT_S = 0.5                   # Pi: end a timed drive if the PC is silent this long
+LINK_LOST_S = 3.0                      # Pi: switch self-driving off if the PC is silent this long
+FRAME_WAIT_S = 1.0                     # Pi: max. wait for a new camera frame per request
+FRAME_TIMEOUT_S = 2.0                  # PC: must be longer than FRAME_WAIT_S
+COMMAND_TIMEOUT_S = 0.5                # PC: give up on a command / status request after this
+STATUS_INTERVAL_S = 0.1                # PC: how often the car's status is fetched
+STATUS_MAX_AGE_S = 1.0                 # PC: show "no connection" after this long without status
 
 # ==========================================
 # DIAGNOSTICS
@@ -137,4 +145,5 @@ MEMORY_LOG_INTERVAL_S = 60.0
 # WEB SERVER
 # ==========================================
 WEB_HOST = "0.0.0.0"
-WEB_PORT = 5000
+WEB_PORT = 5000                        # Pi: commands and camera frames
+PC_WEB_PORT = 8000                     # PC: cockpit (macOS itself uses port 5000 for AirPlay)

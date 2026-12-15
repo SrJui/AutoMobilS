@@ -27,7 +27,8 @@ def _open_capture(src, backend_name):
 class CameraStream:
     """Reads frames in a background thread so the newest frame is always available.
 
-    ``frame_id`` increases with every new frame, so consumers can skip frames they already saw.
+    ``frame_id`` is the capture time (time.monotonic()), so consumers can skip frames they
+    already saw and tell how old a frame is.
     If the camera stops delivering frames (e.g. the USB webcam dropped out on a voltage dip),
     it is reopened automatically.
     """
@@ -37,11 +38,11 @@ class CameraStream:
         self._src, self._resolution, self._fps, self._backend = src, resolution, fps, backend
         self.reopen_count = 0
         self.cap = self._open()
-        self.ret, self.frame = self.cap.read()
+        ret, frame = self.cap.read()
         log.info("%s: %dx%d @ %.0f fps, first frame %s", self.cap.getBackendName(),
                  self.cap.get(cv2.CAP_PROP_FRAME_WIDTH), self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT),
-                 self.cap.get(cv2.CAP_PROP_FPS), "OK" if self.ret else "FAILED")
-        self.frame_id = 1 if self.ret else 0
+                 self.cap.get(cv2.CAP_PROP_FPS), "OK" if ret else "FAILED")
+        self._latest = (ret, frame, time.monotonic())  # one tuple: frame and time always match
         self.running = True
         threading.Thread(target=self._update, daemon=True, name="camera").start()
 
@@ -49,7 +50,7 @@ class CameraStream:
         cap = _open_capture(self._src, self._backend)
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, self._resolution[0])
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self._resolution[1])
-        cap.set(cv2.CAP_PROP_FPS, self._fps)  # fewer frames = less decoding CPU taken from YOLO
+        cap.set(cv2.CAP_PROP_FPS, self._fps)  # fewer frames = less decoding CPU and WLAN traffic
         cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         return cap
 
@@ -66,8 +67,7 @@ class CameraStream:
                 if fails >= config.CAMERA_REOPEN_AFTER_FAILS:
                     log.info("Camera delivers frames again")
                 fails = 0
-                self.ret, self.frame = ret, frame
-                self.frame_id += 1
+                self._latest = (ret, frame, time.monotonic())
                 continue
 
             fails += 1
@@ -80,13 +80,10 @@ class CameraStream:
                 self.cap = self._open()
             time.sleep(0.02)
 
-    def read(self):
-        return self.read_with_id()[:2]
-
     def read_with_id(self):
         """Return (ok, frame copy, frame_id)."""
-        frame, frame_id = self.frame, self.frame_id
-        return self.ret, (frame.copy() if frame is not None else None), frame_id
+        ret, frame, frame_id = self._latest
+        return ret, (frame.copy() if frame is not None else None), frame_id
 
     def stop(self):
         self.running = False
