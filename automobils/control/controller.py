@@ -3,6 +3,7 @@ import threading
 import time
 
 from .. import config
+from .modes import DriveMode
 from .state import CarState, clamp
 
 
@@ -10,6 +11,8 @@ class CarController:
     """Owns the car state and all writes to the PWM driver.
 
     All public methods are thread-safe; ``lock`` protects both the state and hardware access.
+    Commands are only accepted from the source that matches the current mode: ``drive`` and
+    ``start_timed_drive`` in MANUAL, ``autopilot_drive`` in SELF_DRIVING.
     """
 
     def __init__(self, pwm, state=None):
@@ -66,8 +69,10 @@ class CarController:
         """Write throttle_percent / steering_percent to the PCA9685."""
         with self.lock:
             s = self.state
-            # Traffic light emergency brake: block forward motion
-            if s.auto_stop_at_traffic_light and s.traffic_light_detected and s.throttle_percent > 0:
+            # Manual-mode traffic light brake: block forward motion whenever a light is seen.
+            # (In self-driving mode the autopilot rules decide when to stop.)
+            if (s.mode == DriveMode.MANUAL and s.auto_stop_at_traffic_light
+                    and s.traffic_light_detected and s.throttle_percent > 0):
                 s.throttle_percent = 0
                 s.status_text = "⚠️ TRAFFIC LIGHT DETECTED -> forward blocked!"
 
@@ -87,29 +92,67 @@ class CarController:
                 self._servo_timer.daemon = True
                 self._servo_timer.start()
 
+    def _neutral(self):
+        """Motor to neutral, steering off, timed drive cancelled. Caller holds the lock."""
+        s = self.state
+        self._cancel_servo_timer()
+        s.timed_drive_active = False
+        s.throttle_percent = 0
+        s.steering_percent = 0
+        self.pwm.set_pulse_us(s.motor_channel, config.NEUTRAL_US)
+        self.pwm.set_pulse_us(s.steering_channel, 0)
+
     def emergency_stop(self, text=None):
-        """Immediate stop: motor to neutral, steering off."""
+        """Immediate stop: motor to neutral, steering off, back to manual mode."""
         if text is None:
             text = f"🛑 EMERGENCY STOP! Motor neutral ({config.NEUTRAL_US} µs), steering off."
         with self.lock:
-            s = self.state
-            self._cancel_servo_timer()
-            s.timed_drive_active = False
-            s.throttle_percent = 0
-            s.steering_percent = 0
-            self.pwm.set_pulse_us(s.motor_channel, config.NEUTRAL_US)
-            self.pwm.set_pulse_us(s.steering_channel, 0)
-            s.status_text = text
+            self._neutral()
+            self.state.mode = DriveMode.MANUAL
+            self.state.status_text = text
 
+    # ------------------------------------------------------------------
+    # Modes
+    # ------------------------------------------------------------------
+    @property
+    def mode(self):
+        return self.state.mode
+
+    def set_mode(self, mode):
+        """Switch the drive mode. The car always stops first, so no command carries over."""
+        mode = DriveMode(mode)
+        with self.lock:
+            if self.state.mode == mode:
+                return
+            self._neutral()
+            self.state.mode = mode
+            self.state.status_text = f"Mode: {mode.label}"
+        print(f"[MODE] {mode.label}")
+
+    # ------------------------------------------------------------------
+    # Commands
+    # ------------------------------------------------------------------
     def drive(self, throttle_percent, steering_percent):
         """Manual (WASD) command. Also counts as a heartbeat for the watchdog."""
         with self.lock:
             s = self.state
             s.last_heartbeat = time.time()
-            if not s.timed_drive_active:
+            if s.mode == DriveMode.MANUAL and not s.timed_drive_active:
                 s.throttle_percent = clamp(int(throttle_percent), -100, 100)
                 s.steering_percent = clamp(int(steering_percent), -100, 100)
                 self.apply_controls()
+
+    def autopilot_drive(self, throttle_percent, steering_percent, reason=""):
+        """Command from the autopilot; ignored unless the car is in self-driving mode."""
+        with self.lock:
+            s = self.state
+            if s.mode != DriveMode.SELF_DRIVING:
+                return
+            s.throttle_percent = clamp(int(throttle_percent), -100, 100)
+            s.steering_percent = clamp(int(steering_percent), -100, 100)
+            self.apply_controls()
+            s.status_text = (f"Self-driving: {reason} | Throttle: {s.throttle_percent}% "
+                             f"| Steering: {s.steering_percent}%")
 
     def update_settings(self, steering_channel=None, motor_channel=None, steering_center_us=None,
                         max_speed=None, inverted=None, auto_stop_at_traffic_light=None):
@@ -140,21 +183,22 @@ class CarController:
                 _or(auto_stop_at_traffic_light, s.auto_stop_at_traffic_light))
 
     # ------------------------------------------------------------------
-    # Timed drive
+    # Timed drive (manual mode only)
     # ------------------------------------------------------------------
     def start_timed_drive(self, speed=None, duration_s=config.TIMED_DRIVE_DEFAULT_S):
         """Start driving forward for a fixed time in a background thread.
 
-        Returns False if a timed drive is already running.
+        Raises RuntimeError if not in manual mode or a timed drive is already running.
         """
         with self.lock:
+            if self.state.mode != DriveMode.MANUAL:
+                raise RuntimeError("Timed drive is only available in manual mode")
             if self.state.timed_drive_active:
-                return False
+                raise RuntimeError("Timed drive already running")
             speed = clamp(int(_or(speed, self.state.max_speed)), 0, self.state.max_speed)
             duration_s = clamp(float(duration_s), config.TIMED_DRIVE_MIN_S, config.TIMED_DRIVE_MAX_S)
         threading.Thread(target=self._timed_drive, args=(speed, duration_s),
                          daemon=True, name="timed-drive").start()
-        return True
 
     def _timed_drive(self, speed, duration_s):
         with self.lock:
@@ -169,7 +213,7 @@ class CarController:
             with self.lock:
                 s = self.state
                 if not s.timed_drive_active:
-                    return  # emergency stop already took care of everything
+                    return  # emergency stop / mode change already took care of everything
                 if s.auto_stop_at_traffic_light and s.traffic_light_detected:
                     end_text = "⚠️ TRAFFIC LIGHT -> automatic stop!"
                     break
@@ -194,18 +238,18 @@ class CarController:
             time.sleep(config.WATCHDOG_INTERVAL_S)
             with self.lock:
                 s = self.state
-                if (not s.timed_drive_active and s.is_moving()
+                if (s.mode == DriveMode.MANUAL and not s.timed_drive_active and s.is_moving()
                         and time.time() - s.last_heartbeat > config.HEARTBEAT_TIMEOUT_S):
                     s.throttle_percent = 0
                     s.steering_percent = 0
                     self.apply_controls()
                     s.status_text = "Auto stop (key released / timeout)"
 
-    def set_vision_result(self, traffic_light_detected, fps):
-        """Called by the detection pipeline after every processed frame."""
+    def set_vision_result(self, result):
+        """Called by the detection pipeline with every new VisionResult."""
         with self.lock:
-            self.state.traffic_light_detected = traffic_light_detected
-            self.state.fps = round(fps, 1)
+            self.state.traffic_light_detected = result.traffic_light_detected
+            self.state.fps = round(result.fps, 1)
 
     def snapshot(self):
         with self.lock:

@@ -36,6 +36,28 @@ TIMED_DRIVE_DEFAULT_S = 2.0
 TIMED_DRIVE_TICK_S = 0.05
 
 # ==========================================
+# MODE BUTTONS (BCM pin numbers)
+# ==========================================
+# Wiring: each button between its GPIO pin and GND; the internal pull-up is used.
+BUTTON_MANUAL_PIN = 23                 # -> normal mode (WASD steering)
+BUTTON_SELF_DRIVING_PIN = 24           # -> self-driving mode
+BUTTON_PULL_UP = True
+BUTTON_BOUNCE_S = 0.05
+
+# ==========================================
+# SELF-DRIVING (AUTOPILOT)
+# ==========================================
+AUTOPILOT_LOOP_HZ = 10
+AUTOPILOT_CRUISE_SPEED = 20            # percent; still limited by the max. speed setting
+AUTOPILOT_MAX_PERCEPTION_AGE_S = 1.0   # stop if the camera/detection stalls longer than this
+
+TRAFFIC_LIGHT_MIN_CONFIDENCE = 0.5
+# A traffic light counts as "close" once its box is at least this fraction of the frame height.
+# Calibrate on the real track: place the car where it should stop and read the ratio.
+TRAFFIC_LIGHT_STOP_HEIGHT_RATIO = 0.20
+TRAFFIC_LIGHT_RESUME_AFTER_S = 1.0     # keep stopping this long after the light was last seen close
+
+# ==========================================
 # CAMERA & OBJECT DETECTION
 # ==========================================
 CAMERA_INDEX = 0

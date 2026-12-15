@@ -46,12 +46,13 @@ def create_app(controller, pipeline):
     @app.route("/drive_timed", methods=["POST"])
     def drive_timed():
         data = _json_body()
-        started = controller.start_timed_drive(
-            speed=data.get("speed"),
-            duration_s=data.get("duration", config.TIMED_DRIVE_DEFAULT_S),
-        )
-        if not started:
-            return jsonify(ok=False, error="Timed drive already running"), 409
+        try:
+            controller.start_timed_drive(
+                speed=data.get("speed"),
+                duration_s=data.get("duration", config.TIMED_DRIVE_DEFAULT_S),
+            )
+        except RuntimeError as exc:
+            return jsonify(ok=False, error=str(exc)), 409
         return jsonify(ok=True)
 
     @app.route("/stop", methods=["POST"])

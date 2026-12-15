@@ -102,6 +102,9 @@ setInterval(() => {
     const badge = $('traffic_light_badge');
     badge.className = data.traffic_light_detected ? 'badge badge-warn' : 'badge badge-ok';
     badge.innerText = data.traffic_light_detected ? '🚦 TRAFFIC LIGHT DETECTED' : 'No traffic light';
+    const mode = $('mode_badge');
+    mode.className = data.mode === 'self_driving' ? 'badge badge-auto' : 'badge badge-manual';
+    mode.innerText = data.mode_label;
   }).catch(() => {});
 }, 300);
 

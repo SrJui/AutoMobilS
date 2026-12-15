@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""RC car WASD cockpit: Flask web UI, PCA9685 control, YOLOv4-tiny traffic light detection.
+"""RC car: Flask web cockpit, PCA9685 control, YOLOv4-tiny detection and a rule-based autopilot.
 
 Start:  python3 main.py   ->   http://<PI-IP>:5000
+Mode buttons: GPIO 23 = manual (WASD), GPIO 24 = self-driving.
 """
 import time
 
 import cv2
 
 from automobils import config
-from automobils.control import CarController
-from automobils.hardware import PwmDriver
+from automobils.autopilot import Autopilot, default_rules
+from automobils.control import CarController, DriveMode
+from automobils.hardware import ModeButtons, PwmDriver
 from automobils.vision import CameraStream, DetectionPipeline, YoloV4TinyDetector
 from automobils.web import create_app
 
@@ -27,15 +29,27 @@ def main():
     camera = CameraStream()
     time.sleep(config.CAMERA_WARMUP_S)
 
-    pipeline = DetectionPipeline(camera, detector, on_result=controller.set_vision_result)
+    pipeline = DetectionPipeline(camera, detector)
+    pipeline.add_listener(controller.set_vision_result)
     pipeline.start()
 
+    autopilot = Autopilot(controller, lambda: pipeline.latest_result, default_rules())
+    autopilot.start()
+
+    buttons = ModeButtons(
+        on_manual=lambda: controller.set_mode(DriveMode.MANUAL),
+        on_self_driving=lambda: controller.set_mode(DriveMode.SELF_DRIVING),
+    )
+
     app = create_app(controller, pipeline)
-    print(f"[READY] WASD RC cockpit running! Open http://<YOUR-PI-IP>:{config.WEB_PORT}")
+    print(f"[READY] RC cockpit running! Open http://<YOUR-PI-IP>:{config.WEB_PORT}")
+    print(f"[READY] Mode buttons: GPIO {config.BUTTON_MANUAL_PIN} = manual, "
+          f"GPIO {config.BUTTON_SELF_DRIVING_PIN} = self-driving")
     try:
         app.run(host=config.WEB_HOST, port=config.WEB_PORT, threaded=True, use_reloader=False)
     finally:
         controller.emergency_stop()
+        buttons.close()
         camera.stop()
         pwm.close()
 

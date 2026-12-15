@@ -16,14 +16,17 @@
         <span id="traffic_light_badge" class="badge badge-ok">No traffic light</span>
       </div>
 
-      <h2 style="margin-top: 16px;">WASD Real-Time Control</h2>
+      <h2 style="margin-top: 16px;">WASD Real-Time Control
+        <span id="mode_badge" class="badge badge-manual" style="float:right;">Manual (WASD)</span></h2>
       <div class="wasd-grid">
         <div></div><div class="key" data-key="w">W<small>Forward</small></div><div></div>
         <div class="key" data-key="a">A<small>Left</small></div>
         <div class="key" data-key="s">S<small>Reverse</small></div>
         <div class="key" data-key="d">D<small>Right</small></div>
       </div>
-      <div class="hint">Hold keys pressed (Space = emergency stop)</div>
+      <div class="hint">Hold keys pressed (Space = emergency stop)<br>
+        Mode buttons on the car: GPIO {{ cfg.BUTTON_MANUAL_PIN }} = manual, GPIO {{ cfg.BUTTON_SELF_DRIVING_PIN }} = self-driving.
+        Emergency stop always returns to manual.</div>
     </div>
 
     <div class="card">

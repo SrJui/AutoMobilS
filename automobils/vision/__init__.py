@@ -2,5 +2,6 @@
 from .camera import CameraStream
 from .detector import Detection, YoloV4TinyDetector
 from .pipeline import DetectionPipeline
+from .result import VisionResult
 
-__all__ = ["CameraStream", "Detection", "DetectionPipeline", "YoloV4TinyDetector"]
+__all__ = ["CameraStream", "Detection", "DetectionPipeline", "VisionResult", "YoloV4TinyDetector"]

@@ -3,6 +3,7 @@ import time
 from dataclasses import asdict, dataclass, field
 
 from .. import config
+from .modes import DriveMode
 
 
 def clamp(value, lo, hi):
@@ -24,6 +25,7 @@ class CarState:
     inverted: bool = config.DEFAULT_INVERTED          # True: forward = pulse < 1500 µs
 
     # Driving
+    mode: DriveMode = DriveMode.MANUAL
     steering_percent: int = 0                         # -100 (left) .. +100 (right)
     throttle_percent: int = 0                         # -100 (reverse) .. +100 (forward)
     timed_drive_active: bool = False
@@ -34,4 +36,7 @@ class CarState:
         return self.throttle_percent != 0 or self.steering_percent != 0
 
     def to_dict(self):
-        return asdict(self)
+        data = asdict(self)
+        data["mode"] = self.mode.value
+        data["mode_label"] = self.mode.label
+        return data

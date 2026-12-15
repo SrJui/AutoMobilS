@@ -1,4 +1,4 @@
-"""Detection loop: camera -> YOLO -> annotated JPEG for the web stream."""
+"""Detection loop: camera -> YOLO -> VisionResult for consumers + annotated JPEG for the web stream."""
 import threading
 import time
 
@@ -6,23 +6,28 @@ import cv2
 
 from .. import config
 from .drawing import draw_detections, draw_fps
+from .result import VisionResult
 
 
 class DetectionPipeline:
     """Runs detection once per frame, no matter how many browsers watch the stream.
 
-    ``on_result(traffic_light_detected, fps)`` is called after every processed frame.
+    Every listener registered with ``add_listener`` is called with the new VisionResult after
+    each processed frame; ``latest_result`` always holds the newest one (or None).
     """
 
-    def __init__(self, camera, detector, on_result=None):
+    def __init__(self, camera, detector):
         self.camera = camera
         self.detector = detector
-        self.on_result = on_result
-        self.latest_detections = []
+        self.latest_result = None
+        self._listeners = []
 
         self._frame_cond = threading.Condition()
         self._latest_jpeg = None
         self._frame_number = 0
+
+    def add_listener(self, callback):
+        self._listeners.append(callback)
 
     def start(self):
         threading.Thread(target=self._loop, daemon=True, name="detection").start()
@@ -36,10 +41,16 @@ class DetectionPipeline:
                 continue
 
             detections = self.detector.detect(frame)
-            self.latest_detections = detections
-            fps = 1.0 / max(time.time() - start, 1e-6)
-            if self.on_result is not None:
-                self.on_result(any(d.is_traffic_light for d in detections), fps)
+            now = time.time()
+            fps = 1.0 / max(now - start, 1e-6)
+            height, width = frame.shape[:2]
+            result = VisionResult(detections, width, height, now, fps)
+            self.latest_result = result
+            for listener in self._listeners:
+                try:
+                    listener(result)
+                except Exception as exc:  # one faulty consumer must not kill the camera loop
+                    print(f"[VISION] listener error: {exc!r}")
 
             draw_detections(frame, detections)
             draw_fps(frame, fps)
