@@ -97,7 +97,7 @@ CAMERA_INDEX = 0
 # If the backend cannot open the camera, OpenCV's default backend is used instead.
 CAMERA_BACKEND = "v4l2"                # "v4l2" or "any"
 CAMERA_RESOLUTION = (640, 480)         # weak WLAN / low video FPS: try (320, 240)
-CAMERA_FPS = 15                        # lower = less CPU on the Pi and less WLAN traffic
+CAMERA_FPS = 30                        # lower = less CPU on the Pi and less WLAN traffic
 CAMERA_WARMUP_S = 1.0
 
 YOLO_MODEL = PROJECT_ROOT / "yolov8n.pt"
@@ -107,7 +107,7 @@ NMS_THRESHOLD = 0.45
 
 OPENCV_THREADS = 4                     # Pi 3 B+: 4 cores
 JPEG_QUALITY = 70
-STREAM_MAX_FPS = 15                    # browser video rate, independent of the detection rate
+STREAM_MAX_FPS = 30                    # browser video rate, independent of the detection rate
 
 # ==========================================
 # WLAN LINK BETWEEN PI AND PC
