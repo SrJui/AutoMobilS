@@ -12,7 +12,7 @@ import cv2
 from automobils import config
 from automobils.control import CarController, DriveMode
 from automobils.diagnostics import StallMonitor, SystemHealth, setup_logging
-from automobils.hardware import ModeButtons, PwmDriver, PwmOutputThread, Stm32Link
+from automobils.hardware import ModeButtons, PwmDriver, PwmOutputThread, SerialDistanceLink
 from automobils.vision import CameraStream
 from automobils.web import create_car_app
 
@@ -37,10 +37,10 @@ def main():
     camera = CameraStream()
     time.sleep(config.CAMERA_WARMUP_S)
 
-    stm32 = None
+    distance_link = None
     if config.ULTRASONIC_ENABLED:
-        stm32 = Stm32Link(on_front_distance=controller.set_front_distance)
-        stm32.start()
+        distance_link = SerialDistanceLink(on_front_distance=controller.set_front_distance)
+        distance_link.start()
     else:
         log.info("Ultrasonic sensor disabled (config.ULTRASONIC_ENABLED = False)")
 
@@ -61,8 +61,8 @@ def main():
         log.info("Shutting down")
         controller.emergency_stop(lockout_s=0)
         buttons.close()
-        if stm32 is not None:
-            stm32.close()
+        if distance_link is not None:
+            distance_link.close()
         camera.stop()
         pwm.close()
 

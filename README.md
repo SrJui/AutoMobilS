@@ -85,20 +85,36 @@ Recalibrate after changing the YOLO model.
 
 ## Ultrasonic sensor (obstacle stop)
 
-The front ultrasonic sensor is connected to the STM32 (PA0/PA1). The STM32 sends its readings
-to the Pi over UART: STM32 PB6/PB7 <-> Pi GPIO14/15 (`/dev/serial0`).
+The front ultrasonic sensor (MaxBotix XL-MaxSonar-EZ4, MB1240) is read by an Arduino Nano,
+which is plugged into a USB port of the Pi and sends one `DIST:<cm>` line per reading
+(~10 Hz, 115200 baud). Sketch: `arduino/ultrasonic_nano/ultrasonic_nano.ino`.
+
+| Sensor pin | Connect to |
+|---|---|
+| 7 GND | Nano GND |
+| 6 +5 | Nano 5V (sensor is powered by the Nano, which is powered by the Pi's USB) |
+| 2 PW | Nano D2 |
+| 4 RX | not connected (sensor then ranges continuously) |
+
+Do **not** also feed the Nano's 5V pin from the car's supply while USB is plugged in (two 5 V
+sources fighting each other). The only ground connection between Nano and Pi is the USB cable.
 
 Whenever a fresh reading is below `OBSTACLE_STOP_CM`, driving forward is blocked in **every**
-mode (manual, timed drive, self-driving). Reversing stays possible.
+mode (manual, timed drive, self-driving). Reversing stays possible. Self-driving stops when there
+is no fresh reading (Nano unplugged, sensor disconnected).
 
 **Setup (once):**
-1. Enable the UART on the Pi: `sudo raspi-config` -> Interface Options -> Serial Port ->
-   login shell over serial: **No**, serial port hardware: **Yes**, then reboot.
-2. Install pyserial: `sudo apt install python3-serial`.
-3. Find out what the STM32 firmware sends (stop `main.py` first):
-   `python3 tools/uart_sniffer.py` (add `--reset` to reset the STM32 via GPIO18 first).
-4. Set `STM32_BAUD`, `FRONT_DISTANCE_REGEX` and `FRONT_DISTANCE_TO_CM` in `config.py` to match,
-   then set `ULTRASONIC_ENABLED = True`. The cockpit shows the measured distance.
+1. Flash the sketch with the Arduino IDE (board "Arduino Nano"; for clones with a CH340 chip
+   choose processor "ATmega328P (Old Bootloader)" if uploading fails). Check in the Serial
+   Monitor (115200 baud) that `DIST:` lines arrive and change when you move your hand.
+2. Install pyserial on the Pi: `sudo apt install python3-serial`.
+3. Plug the Nano into the Pi. `ls /dev/serial/by-id/` should list it. With other USB serial
+   devices connected, put that full path into `DISTANCE_SERIAL_PORT` in `config.py`
+   (default `"auto"` takes the first one found).
+4. Start `main.py`; the cockpit badge shows `Distance: <n> cm`.
+
+The MB1240 cannot measure closer than ~20 cm (closer objects read ~20 cm), so keep
+`OBSTACLE_STOP_CM` well above 20.
 
 ## Troubleshooting: freezes and stops at high speed
 
@@ -146,7 +162,7 @@ automobils/
   hardware/pwm.py            PCA9685 driver (RC pulses in µs, reset recovery) and the
                              non-blocking PwmOutputThread
   hardware/buttons.py        GPIO mode buttons (gpiozero)
-  hardware/stm32.py          UART link to the STM32: distance parsing and filtering
+  hardware/distance_link.py  Serial link to the Arduino Nano: distance parsing and filtering
   control/modes.py           DriveMode enum (manual / self-driving)
   control/state.py           CarState dataclass (shared runtime state)
   control/controller.py      CarController: throttle/steering -> pulses, modes, emergency stop,
@@ -167,7 +183,8 @@ automobils/
   web/car_api.py             Pi side of the link: frames, autopilot commands, late-command check
   web/templates/index.html   Cockpit page
   web/static/                Cockpit CSS and JavaScript
-tools/uart_sniffer.py        Shows what the STM32 sends over UART (to find its format)
+tools/uart_sniffer.py        Shows raw bytes on a serial port (debugging the sensor link)
+arduino/ultrasonic_nano/     Arduino Nano sketch: reads the MB1240, sends DIST:<cm> over USB
 tests/test_link.py           Link and safety tests with a simulated car (run on the PC)
 ```
 

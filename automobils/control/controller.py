@@ -341,7 +341,7 @@ class CarController:
             self.state.fps = round(fps, 1)
 
     def set_front_distance(self, distance_cm):
-        """Called by the STM32 link with every filtered front distance reading (cm)."""
+        """Called by the serial distance link with every filtered front distance reading (cm)."""
         with self.lock:
             s = self.state
             s.front_distance_cm = distance_cm

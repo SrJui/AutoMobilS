@@ -41,19 +41,22 @@ TIMED_DRIVE_TICK_S = 0.05
 EMERGENCY_LOCKOUT_S = 10.0             # after an emergency stop, all driving input is ignored this long
 
 # ==========================================
-# STM32 LINK & ULTRASONIC SENSOR
+# ULTRASONIC SENSOR (ARDUINO NANO OVER USB)
 # ==========================================
-# The front ultrasonic sensor (PA0/PA1) is read by the STM32, which sends its data to the Pi over
-# UART: STM32 PB6/PB7 <-> Pi GPIO14/15 (/dev/serial0). Use tools/uart_sniffer.py to see what the
-# firmware sends, then set the baud rate and FRONT_DISTANCE_REGEX to match and enable it.
-ULTRASONIC_ENABLED = False             # keep False until the message format is configured
-STM32_SERIAL_PORT = "/dev/serial0"
-STM32_BAUD = 115200
-# Regex applied to every text line from the STM32; group 1 must be the front distance.
-FRONT_DISTANCE_REGEX = r"(-?\d+(?:\.\d+)?)"
+# The front MaxSonar MB1240 is read by an Arduino Nano (sketch: arduino/ultrasonic_nano), which
+# sends "DIST:<cm>" lines to the Pi over USB. See README "Ultrasonic sensor".
+ULTRASONIC_ENABLED = True
+# "auto": first of /dev/serial/by-id/*, /dev/ttyUSB*, /dev/ttyACM*. Set a fixed path (best:
+# the /dev/serial/by-id/... name of the Nano) if other USB serial devices are plugged in.
+DISTANCE_SERIAL_PORT = "auto"
+DISTANCE_BAUD = 115200                 # must match BAUD in the Arduino sketch
+# Regex applied to every text line from the Nano; group 1 must be the front distance.
+FRONT_DISTANCE_REGEX = r"^DIST:(\d+(?:\.\d+)?)$"
 FRONT_DISTANCE_TO_CM = 1.0             # factor from the firmware's unit to cm (mm -> 0.1)
-DISTANCE_MIN_VALID_CM = 2.0            # readings below/above are sensor errors and ignored
-DISTANCE_MAX_VALID_CM = 400.0
+# MB1240 range: 20..765 cm (closer objects read ~20 cm). Readings outside are dropped. The
+# maximum must cover the full range, or open road would count as "no data" and stop the car.
+DISTANCE_MIN_VALID_CM = 15.0
+DISTANCE_MAX_VALID_CM = 800.0
 DISTANCE_MEDIAN_WINDOW = 3             # median over the last N readings filters single outliers
 DISTANCE_MAX_AGE_S = 0.5               # older readings count as "no data"
 

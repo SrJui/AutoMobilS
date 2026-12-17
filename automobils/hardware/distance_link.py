@@ -1,4 +1,5 @@
-"""Serial link to the STM32, which reads the ultrasonic sensor(s)."""
+"""Serial link to the Arduino Nano (USB), which reads the front ultrasonic sensor."""
+import glob
 import logging
 import re
 import statistics
@@ -8,11 +9,30 @@ from collections import deque
 
 from .. import config
 
-log = logging.getLogger("automobils.stm32")
+log = logging.getLogger("automobils.distance")
+
+# Searched in this order when DISTANCE_SERIAL_PORT = "auto". by-id names stay the same when the
+# Nano re-enumerates (e.g. after a voltage dip), ttyUSB0 may then become ttyUSB1.
+AUTO_PORT_PATTERNS = (
+    "/dev/serial/by-id/*",
+    "/dev/ttyUSB*",   # Nano with CH340 or FTDI USB chip
+    "/dev/ttyACM*",   # Nano Every / boards with native USB
+)
+
+
+def find_serial_port(port=config.DISTANCE_SERIAL_PORT):
+    """Resolve "auto" to the first serial device found, or return ``port`` unchanged."""
+    if port != "auto":
+        return port
+    for pattern in AUTO_PORT_PATTERNS:
+        matches = sorted(glob.glob(pattern))
+        if matches:
+            return matches[0]
+    return None
 
 
 class DistanceParser:
-    """Turns text lines from the STM32 into front distances in cm.
+    """Turns text lines from the sensor board into front distances in cm.
 
     The line format comes from config (FRONT_DISTANCE_REGEX, FRONT_DISTANCE_TO_CM). Invalid
     readings are dropped and a median over the last few readings filters single outliers.
@@ -42,15 +62,15 @@ class DistanceParser:
         return statistics.median(self._recent)
 
 
-class Stm32Link:
-    """Reads lines from the STM32 UART in a background thread.
+class SerialDistanceLink:
+    """Reads lines from the sensor board's serial port in a background thread.
 
     ``on_front_distance(cm)`` is called for every valid (filtered) front distance reading.
-    The serial port is reopened automatically if it fails.
+    The serial port is searched and reopened automatically if it fails or disappears.
     """
 
-    def __init__(self, on_front_distance, port=config.STM32_SERIAL_PORT, baud=config.STM32_BAUD,
-                 parser=None):
+    def __init__(self, on_front_distance, port=config.DISTANCE_SERIAL_PORT,
+                 baud=config.DISTANCE_BAUD, parser=None):
         self.on_front_distance = on_front_distance
         self.port = port
         self.baud = baud
@@ -61,16 +81,20 @@ class Stm32Link:
 
     def start(self):
         self._running = True
-        threading.Thread(target=self._loop, daemon=True, name="stm32").start()
+        threading.Thread(target=self._loop, daemon=True, name="distance").start()
 
     def _loop(self):
         import serial  # pyserial; only needed when the sensor is enabled
 
         while self._running:
+            port = find_serial_port(self.port)
             try:
-                with serial.Serial(self.port, self.baud, timeout=0.5) as ser:
+                if port is None:
+                    raise OSError("no serial device found (is the Nano plugged in?)")
+                with serial.Serial(port, self.baud, timeout=0.5) as ser:
                     self._serial = ser
-                    log.info("Listening on %s @ %d baud", self.port, self.baud)
+                    # Opening the port resets a classic Nano; its first reading follows ~2 s later.
+                    log.info("Listening on %s @ %d baud", port, self.baud)
                     while self._running:
                         raw = ser.readline()
                         if not raw:
@@ -81,7 +105,7 @@ class Stm32Link:
                         if distance is not None:
                             self.on_front_distance(distance)
             except Exception as exc:
-                log.warning("Serial error: %r, retrying in 2 s", exc)
+                log.warning("Serial error on %s: %r, retrying in 2 s", port, exc)
                 time.sleep(2.0)
             finally:
                 self._serial = None

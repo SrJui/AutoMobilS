@@ -17,7 +17,7 @@ class CarState:
     traffic_light_detected: bool = False
     fps: float = 0.0
 
-    # Distance sensor (front ultrasonic via STM32)
+    # Distance sensor (front ultrasonic via Arduino Nano)
     front_distance_cm: Optional[float] = None
     front_distance_time: float = 0.0                  # time.time() of the last valid reading
     obstacle_blocked: bool = False                    # forward driving blocked by an obstacle
